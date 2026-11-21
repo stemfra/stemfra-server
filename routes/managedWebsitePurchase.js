@@ -125,11 +125,12 @@ router.post('/status', route(async req => {
   const jwt = String(req.headers.authorization || '').replace(/^Bearer /, '');
   const auth = jwt ? await db.auth.getUser(jwt) : null;
   const verified = !auth?.error && isPurchaseOwner(p, auth?.data?.user);
+  const returning = p.snapshot?.paid && p.auth_user_id && !p.new_account ? await db.auth.admin.getUserById(p.auth_user_id) : null;
   return { state: p.state, restartInUsd: p.state === 'pending' && p.currency !== 'USD' && !p.selection?.cardAttempt && !p.checkout_id && !p.snapshot?.paid, verified, siteId: verified && p.state === 'complete' ? p.site_id : null,
     ...(p.selection?.cardAttempt ? { cardPaymentStarted: true, cardPaymentId: p.selection.cardAttempt.paymentId || null } : {}),
-    ...(p.snapshot?.paid ? { email: p.snapshot.customer_email, newAccount: p.state !== 'complete' && p.new_account === true, codeSentAt: p.otp_sent_at || null } : {}) }; 
+    ...(p.snapshot?.paid ? { email: p.snapshot.customer_email, newAccount: p.state !== 'complete' && p.new_account === true, existingLogin: isPurchaseOwner(p, returning?.data?.user), codeSentAt: p.otp_sent_at || null } : {}) };
 }));
-router.post('/code', route(async req => service.sendCode(await service.refresh(await purchase(req), core.config()), req.body.key)));
+router.post('/code', route(async req => service.sendCode(await service.refresh(await purchase(req), core.config()), req.body.key, req.body.preferLogin === true)));
 async function paidCart(req) {
   const p = await purchase(req);
   if (p.sandbox !== core.config().sandbox || !p.selection?.cartCheckout || p.selection.checkoutMode !== 'custom-card' || !p.snapshot?.paid || !p.auth_user_id)
