@@ -185,9 +185,16 @@ router.post('/complete', route(async req => {
   const jwt = String(req.headers.authorization || '').replace(/^Bearer /, '');
   const { data, error } = await db.auth.getUser(jwt);
   if (error || !data.user) throw Object.assign(Error('Verify your email to continue.'), { status: 401 });
-  const company = String(req.body.company || '').trim();
-  if (!company || company.length > 200) throw Object.assign(Error('Enter your business name.'), { status: 400 });
   const p = await service.refresh(await purchase(req), core.config());
+  let company = String(req.body.company || '').trim();
+  if (req.body.existingLogin === true && p.site_id) company = 'My business';
+  else if (req.body.existingLogin === true) {
+    if (p.new_account || !isPurchaseOwner(p, data.user)) throw fail('Sign in with the account that purchased this website.', 403);
+    const contact = await db.from('contacts').select('company:companies!contacts_company_id_fkey(name)').eq('auth_user_id', data.user.id).maybeSingle();
+    if (contact.error) throw contact.error;
+    company = String(contact.data?.company?.name || p.snapshot.customer_name || 'My business').trim().slice(0, 200);
+  }
+  if (!company || company.length > 200) throw fail('Enter your business name.', 400);
   catalogue.assertAvailable(p.snapshot?.billing_address?.country, p.snapshot?.billing_address?.state);
   return service.complete(p, data.user, core.config(), company);
 }));
