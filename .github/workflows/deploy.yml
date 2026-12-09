@@ -256,6 +256,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - name: Install locked dependencies for provider preflight
+        run: npm ci --omit=dev --ignore-scripts
       - name: Validate exact production environment before deploy
         run: node scripts/release/check-config.cjs
       - name: Verify enabled billing configuration without transactions
