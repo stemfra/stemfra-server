@@ -2,6 +2,8 @@
 
 ## Current result
 
+**Superseded by the successful [production release on10December](PRODUCTION_RELEASE_2026-12-10.md).** The details below retain the development-stage evidence and configuration history. The final release uses direct literal configuration transfer and module-directory Pages packaging.
+
 Local release work is implemented for Server, Platform and Websites. No new application commit, push, deployment, payment or refund was made. Peter subsequently authorized the prepared GitHub and Cloudflare settings changes. Five Server Actions secrets are now present; seven native Cloudflare production auto-deployers are disabled; Smart Site public edge values are configured; Marketplace target, DNS, custom-domain association and Worker bypass are prepared. Current served deployments were unchanged. Platform Actions access remains unresolved; no push or deployment is authorized.
 
 ## Implemented locally

@@ -1,3 +1,7 @@
+## 2026-12-10 Application release verified in production
+
+Server ae94944, Platform 02c33e9 (CMS, six templates, Smart Site, Marketplace and router) and Websites 7351bb5 deployed. All three final workflows succeeded; public revisions and Server running-source digest match the local application release. Corrected CI runner/dependency setup, literal Hostinger configuration transfer/size/asynchronous readback and Pages Worker packaging. Final Server 143 tests, PostgreSQL 24 and Platform 7 passed; production browser smoke checks passed. All seven held payment/refund gates remain false. Marketplace catalogue remains gated off. No payment, refund, cancellation or appointment change. [Release evidence and scope](PRODUCTION_RELEASE_2026-12-10.md).
+
 ## 2026-12-09 Platform GitHub secrets added and verified
 
 Using Peter's signed-in GitHub session, added all five repository secrets to peterspace/stemfra-platform: CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID, VITE_SUPABASE_URL, VITE_SUPABASE_ANON_KEY and VITE_GOOGLE_MAPS_KEY. GitHub success messages and a page reload confirmed all five persisted names. Cloudflare values came privately from existing approved local configuration; public values came from the deployed CMS Cloudflare production configuration. Supabase project match and anon role checked; Maps provider restrictions remain independently unverified. No workflow execution, push, deployment, payment, refund or activation. Existing production gate values untouched.
