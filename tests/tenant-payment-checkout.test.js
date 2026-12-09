@@ -61,3 +61,5 @@ test('scoped sandbox checkout rejects other sites before database or provider ac
  await assert.rejects(f.engine.seller('site-b'),/Online payments are unavailable/);
  assert.equal((await f.engine.seller('site-a')).binding.site_id,'site-a');assert.equal(f.counts().charged,0);
 });
+
+test('sandbox allowlisted preview access never carries into live mode',()=>{assert.deepEqual(allowedStatuses({sandbox:true,sandboxSiteIds:['site-a']},'site-a'),['live','previewing']);assert.deepEqual(allowedStatuses({sandbox:false,sandboxSiteIds:['site-a']},'site-a'),['live']);});
