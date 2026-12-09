@@ -58,5 +58,8 @@ test('refund activation requires token configuration and its operational depende
  assert.throws(()=>check({...env,BOOKING_MANAGE_TOKEN_SECRET:''}),/BOOKING_MANAGE_TOKEN_SECRET/);
  assert.throws(()=>check({...env,BOOKING_MANAGE_PUBLIC_ORIGIN:'http://localhost:5185'}),/BOOKING_MANAGE_PUBLIC_ORIGIN/);
  assert.throws(()=>check({...env,BACKGROUND_JOBS_ENABLED:'false'}),/BACKGROUND_JOBS_ENABLED/);
- assert.throws(()=>check({...env,WHOP_CARD_SETUP_ENABLED:'true'}),/must remain false/);
+ assert.throws(()=>check({...env,WHOP_CARD_SETUP_ENABLED:'true'}),/card setup dependency/);
+ const billing={...env,WHOP_CARD_SETUP_ENABLED:'true',WHOP_ENABLED:'true',WHOP_SANDBOX:'false',WHOP_API_KEY:'fixture',WHOP_ACCOUNT_ID:'biz_fixture',WHOP_WEBHOOK_SECRET:'fixture',WHOP_SAVED_CARD_ENABLED:'true',WHOP_WEBSITE_PLAN_CHANGES_ENABLED:'true',WHOP_WEBSITE_PLAN_CHANGES_PRODUCTION:'true'};check(billing);
+ assert.throws(()=>check({...billing,WHOP_SAVED_CARD_ENABLED:'false'}),/dependency/);
+ assert.throws(()=>check({...billing,WHOP_WEBSITE_PLAN_CHANGES_PRODUCTION:'false'}),/explicit plan change activation/);
 });

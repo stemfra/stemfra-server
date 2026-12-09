@@ -6,8 +6,12 @@ function check(env) {
  for(const key of ['CMS_URL','CLIENT_URL','WEBSITES_ORIGIN','PUBLIC_BASE_URL','MARKETING_URL']) {
   try{const u=new URL(env[key]);if(u.protocol!=='https:'||/^(localhost|127\.|\[::1\])/.test(u.hostname)||u.username||u.password)throw Error();}catch{missing.push(key+' (public HTTPS required)')}
  }
- const held=['WHOP_CARD_SETUP_ENABLED'];
- for(const key of held)if(env[key]!=='false')missing.push(key+' (must remain false for this release)');
+ if(!['true','false'].includes(env.WHOP_CARD_SETUP_ENABLED))missing.push('WHOP_CARD_SETUP_ENABLED (explicit boolean required)');
+ if(env.WHOP_CARD_SETUP_ENABLED==='true')for(const key of ['WHOP_ENABLED','WHOP_SAVED_CARD_ENABLED'])if(env[key]!=='true')missing.push(key+' (card setup dependency)');
+ if(env.WHOP_WEBSITE_PLAN_CHANGES_ENABLED==='true'){
+  for(const key of ['WHOP_ENABLED','WHOP_SAVED_CARD_ENABLED'])if(env[key]!=='true')missing.push(key+' (subscription plan change dependency)');
+  if(env.WHOP_SANDBOX==='false'&&env.WHOP_WEBSITE_PLAN_CHANGES_PRODUCTION!=='true')missing.push('WHOP_WEBSITE_PLAN_CHANGES_PRODUCTION (explicit plan change activation required)');
+ }
  const automationKeys=['WHOP_TENANT_REFUND_QUEUE_ENABLED','CUSTOMER_BOOKING_MANAGEMENT_ENABLED','CUSTOMER_AUTO_REFUNDS_ENABLED'];
  for(const key of automationKeys)if(!['true','false'].includes(env[key]))missing.push(key+' (explicit boolean required)');
  if(env.CUSTOMER_BOOKING_MANAGEMENT_ENABLED==='true'){
