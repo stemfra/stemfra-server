@@ -1,0 +1,45 @@
+## 2026-12-10 Production payment activation complete; current release f97db59
+
+Peter explicitly lifted the production holds and authorized activation of the accepted local payment functionality. Final workflow 48429859454 succeeded; public revision/source digest match local application source and private runtime equality/provider reads passed. Booking management, automatic policy-based cancellations/refunds, daily refund queue, saved-card setup and next-renewal subscription plan changes are enabled. Main mode and existing ownership/verification/collection/policy/funding checks are preserved. Signing secret configured; local ignored feature values aligned for next startup without restarting local jobs. 155 local checks passed. No payment, cancellation, refund, transfer, withdrawal or merchant account creation was submitted as a test.
+
+Earlier statements below that these payment features remain off are superseded. Renewal reminder emails and automatic domain attachment remain off in both local and production; legacy Stripe and duplicate receipt paths remain retired/off. Exact reasons and evidence: [activation record](PRODUCTION_PAYMENT_ACTIVATION_2026-12-10.md).
+
+Peter requires one application source across environments, with environment-specific values only in configuration. Do not add production-only restrictions or turn accepted features off during a push. Complete all authorized review/corrections before one coordinated release; do not fragment future pushes into separate releases. The two activation pushes already performed are recorded honestly; f97db59 is the single current deployed baseline.
+
+Peter subsequently requested local commits of all changes in six repositories (Server, CRM, Pay, AI, Business, Platform). No additional push or deployment under that commit-only instruction. Preserve each product's existing acceptance/unfinished scope; do not infer AI/Pay production readiness from the Websites payment acceptance. Root workspace docs are outside a parent Git repository.
+
+## 2026-12-10 Main tenant key expanded to approved non-advertising access
+
+Peter explicitly confirmed matching the main tenant key to the sandbox key's broad non-advertising access, including refund, transfer, withdrawal, deletion and account administration. Whop security verification completed; browser displayed **API key updated successfully**. Reopening the main key editor verified **238 selected**, with no advertising permission selected. All 24 advertising/pixel/audience/conversion/tracking controls remain off. The existing key was updated in place, not rotated; CMS, application source, deployment configuration, subscription key and activation gates were not changed. No connected account, payment, refund, transfer or withdrawal was created/submitted. No push or deployment.
+
+Sandbox key remains at its already accepted 237 permissions, unchanged. The current provider catalogs differ: main exposes one additional non-advertising referral permission and three differing labels (sandbox Send chat messages/authorized_user:create/authorized_user:delete versus main Read chat messages/Add team members/Delete team members). This establishes the approved broad non-advertising policy in each catalog, not a claim that every label or internal permission identifier is identical. Main saved permission set includes payout account read/update, payout destinations, withdrawal/transfer reads and operations, Manage payments, products/plans and relevant event access. Earlier statements that the main key has only seven scopes or no refund/transfer/withdrawal/deletion access are now historical and superseded.
+
+The documented sandbox CMS onboarding acceptance remains valid. Main key onboarding permission gaps identified in the prior comparison have been addressed through the approved broad grant; no new main merchant/onboarding link was created to exercise it. Per-business main connection, provider verification and active card capability still remain prerequisites. Runtime refund queue, automatic refunds, booking management and card setup remain off. Do not infer permission expansion is feature activation or transaction authorization.
+
+# Main tenant payment configuration, 10 December 2026
+
+Peter authorized switching deployed tenant payments from Whop sandbox to the main Stemfra account, without submitting a payment or refund. He explicitly approved creating a separate scoped key after the existing Admin key could not be updated because its legacy advertising permission was unsupported. Existing subscription credentials and plans were not changed.
+
+The new Stemfra Tenant Payments key has seven approved permissions: read business information, read balances, create child businesses, read payments, charge payments, manage webhooks and receive payment changes. It has no refund, withdrawal, transfer or deletion permission. Credentials are stored privately, never in this document or source control.
+
+Main account biz_3yEQNCgp1hy3wV was verified through provider reads. Dedicated webhook hook_nzEbo52rpQwS4 is enabled for child-resource events at https://api.stemfra.com/api/tenant-payments/webhook, pinned to 2026-10-15-1, for payment.succeeded, payment.failed, refund.created and refund.updated. The unused UI-created draft hook_hqjRgXSrEQqMl is disabled. Existing subscription and AI hooks were not altered.
+
+The shared configuration now requires explicit WHOP_TENANT_LIVE_ENABLED=true for main tenant mode, in both release preflight and runtime. Release validation rejects sandbox/preview site overrides in main mode. The deployment maps the same variables through GitHub secrets and the canonical runtime manifest. Main provider preflight reads the parent account, dedicated webhook and existing subscription plan bindings. No checkout, quote, payment, refund or child account is created by these checks.
+
+Local release suite: 154 tests passed, including runtime activation protection and deployment mode isolation. Proposed runtime: 8160 characters, below Hostinger's 8192 limit. Refund queue, automatic refunds, customer booking management and card setup remain false. Main credentials and signing secret replaced the deployed sandbox settings; the sandbox site allowlist was removed from GitHub secrets. Developer sandbox credentials remain separate and unchanged.
+
+## Inherited sandbox onboarding acceptance
+
+The CMS connection and hosted verification journey already passed on December 6 for one sandbox US single-member LLC, including manual identity completion, provider individual-approved/card-active/standard-payout-active readback and the CMS verified return. See the [reusable guide](CONNECTED_PAYMENTS_BLUEPRINT.md#current-acceptance), [dated acceptance](TENANT_WHOP_PAYMENTS_2026-12-06.md#2026-12-06-sandbox-identity-approved-first-connected-merchant-quote-accepted) and [step-by-step screenshots](assets/whop-verification/), especially 16-identity-verified.jpg, 17-cms-verification-return.jpg and 18-cms-payments-connected.jpg. This acceptance is retained; do not repeat it merely for release. The narrower new main key's hosted-onboarding permissions and each actual main merchant's verification remain separate, unexercised prerequisites. No additional testing or permission changes are authorized by this clarification.
+
+## Remaining business readiness
+
+At verification, the main account lists only its parent business and no connected tenant businesses. Sandbox merchant bindings do not become main bindings. Each business needs a main-account connection, completed verification, active card capability and an enabled matching database binding before online collection is available. Main merchant onboarding and its provider permissions have not been exercised by creating a real child account or onboarding link. This is configuration verification, not a completed main-account transaction or proof of merchant onboarding.
+
+The prior approved USD40 sandbox appointment payment remains sandbox data and was not retried, cancelled or refunded. No main-account payment or refund was submitted.
+
+## Deployment verification
+
+Server commit 2c830d56443f4837ff63745e70dfd7f1fa2744c2 deployed through successful [workflow 48422155871](https://github.com/stemfra/stemfra-server/actions/runs/48422155871). Public health revision and source digest 73991cf12b3a07289dc81cff65a78d03f15049c737ba04a365dce6dddbf54836 match local source. Hostinger readback privately confirmed credential/signing-secret equality, main mode, explicit live gate, checkout/reconciler enabled and all four held gates false. Provider preflight passed after deployment. Public checkout config for the sandbox-only site returned enabled:false, proving it cannot reuse its sandbox binding in main mode.
+
+The previous sandbox tenant webhook hook_OiTFLQc2DEQ0Q was disabled after the switch so sandbox events no longer target the main-mode receiver. Local sandbox credentials and existing sandbox payment/booking data remain unchanged. Main business onboarding and a main-account transaction remain unverified and were not performed.
