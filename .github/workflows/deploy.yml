@@ -79,7 +79,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   validate:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v4
@@ -90,7 +90,14 @@ jobs:
       - run: npm ci
       - run: npm run test:release
       - name: Install isolated PostgreSQL test tools
-        run: sudo apt-get update && sudo apt-get install -y postgresql-17
+        # Keep the same major used by the accepted local concurrency tests.
+        # Official repository: https://www.postgresql.org/download/linux/ubuntu/
+        run: |
+          sudo install -d /usr/share/postgresql-common/pgdg
+          sudo curl --fail --silent --show-error -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc https://www.postgresql.org/media/keys/ACCC4CF8.asc
+          echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt noble-pgdg main" | sudo tee /etc/apt/sources.list.d/pgdg.list > /dev/null
+          sudo apt-get update
+          sudo apt-get install -y postgresql-17
       - run: npm run test:release:postgres
         env:
           RESCHEDULE_PG_BIN: /usr/lib/postgresql/17/bin
@@ -100,7 +107,7 @@ jobs:
     needs: validate
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     name: Redeploy stemfra-server
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     env:
       NODE_ENV: "production"
       RELEASE_REVISION: "${{ github.sha }}"
