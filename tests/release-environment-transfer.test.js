@@ -1,5 +1,12 @@
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
 const {serializeEnvironment,payload}=require('../scripts/release/deploy-hostinger.cjs');
+test('configuration readback waits for the accepted asynchronous update using reads only',async()=>{
+ const {verifyEnvironment}=require('../scripts/release/deploy-hostinger.cjs');let calls=0;
+ await verifyEnvironment('https://example.test/project','FLAG=false',{},async(_url,options)=>{
+  assert.equal(options.method,undefined);calls++;return {ok:true,json:async()=>({environment:calls===1?'FLAG=old':'FLAG=false\n'})};
+ },{attempts:2,interval:0});assert.equal(calls,2);
+ await assert.rejects(verifyEnvironment('https://example.test/project','FLAG=false',{},async()=>({ok:true,json:async()=>({environment:'FLAG=old'})}),{attempts:2,interval:0}),/No second deployment/);
+});
 test('runtime whitelist matches the canonical workflow environment',()=>{
  const text=fs.readFileSync(path.join(__dirname,'../.github/workflows/deploy.yml'),'utf8');
  const declared=[...text.matchAll(/^      ([A-Z][A-Z0-9_]*):/gm)].map(m=>m[1]);

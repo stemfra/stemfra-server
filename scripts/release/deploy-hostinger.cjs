@@ -17,6 +17,16 @@ function payload(env){
  if(environment.length>8192)throw Error('Hostinger environment exceeds its 8192-character limit. No deployment requested.');
  return {project_name:'stemfra-server',content:`${env.GITHUB_SERVER_URL}/${env.GITHUB_REPOSITORY}/blob/${env.GITHUB_SHA}/docker-compose.yml`,environment};
 }
+async function verifyEnvironment(url,expected,headers,request=fetch,{attempts=30,interval=5000}={}){
+ for(let attempt=0;attempt<attempts;attempt++){
+  try{
+   const readback=await request(url,{headers,signal:AbortSignal.timeout(15000)});
+   if(readback.ok&&(await readback.json()).environment?.trimEnd()===expected.trimEnd())return;
+  }catch{ /* Hostinger applies accepted deployments asynchronously. */ }
+  if(attempt+1<attempts)await require('node:timers/promises').setTimeout(interval);
+ }
+ throw Error('Hostinger environment transfer is not yet verified. No second deployment was requested.');
+}
 async function deploy(env=process.env,request=fetch){
  require('./check-config.cjs').check(env);
  if(!env.HOSTINGER_API_KEY)throw Error('Set HOSTINGER_API_KEY');
@@ -25,11 +35,8 @@ async function deploy(env=process.env,request=fetch){
  const headers={Authorization:`Bearer ${env.HOSTINGER_API_KEY}`,'Content-Type':'application/json'};
  const response=await request(url,{method:'POST',headers,body:JSON.stringify(body),signal:AbortSignal.timeout(30000)});
  if(!response.ok)throw Error(`Hostinger deployment request failed (${response.status}); response omitted to protect configuration.`);
- const readback=await request(url+'/stemfra-server',{headers,signal:AbortSignal.timeout(15000)});
- if(!readback.ok)throw Error('Hostinger configuration readback unavailable. Deployment is not verified.');
- const configured=await readback.json();
- if(configured.environment?.trimEnd()!==body.environment.trimEnd())throw Error('Hostinger environment transfer differs. Deployment is not verified.');
+ await verifyEnvironment(url+'/stemfra-server',body.environment,headers,request);
  console.log('Deployment initiated; literal runtime environment verified. Awaiting running-source verification.');
 }
 if(require.main===module)deploy().catch(e=>{console.error(e.message);process.exitCode=1});
-module.exports={serializeEnvironment,payload,deploy};
+module.exports={serializeEnvironment,payload,deploy,verifyEnvironment};
