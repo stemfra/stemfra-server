@@ -6,8 +6,19 @@ function check(env) {
  for(const key of ['CMS_URL','CLIENT_URL','WEBSITES_ORIGIN','PUBLIC_BASE_URL','MARKETING_URL']) {
   try{const u=new URL(env[key]);if(u.protocol!=='https:'||/^(localhost|127\.|\[::1\])/.test(u.hostname)||u.username||u.password)throw Error();}catch{missing.push(key+' (public HTTPS required)')}
  }
- const held=['WHOP_TENANT_PAYMENTS_ENABLED','WHOP_TENANT_CHECKOUT_ENABLED','WHOP_TENANT_REFUND_QUEUE_ENABLED','WHOP_TENANT_RECONCILER_ENABLED','CUSTOMER_BOOKING_MANAGEMENT_ENABLED','CUSTOMER_AUTO_REFUNDS_ENABLED','WHOP_CARD_SETUP_ENABLED'];
+ const held=['WHOP_TENANT_REFUND_QUEUE_ENABLED','CUSTOMER_BOOKING_MANAGEMENT_ENABLED','CUSTOMER_AUTO_REFUNDS_ENABLED','WHOP_CARD_SETUP_ENABLED'];
  for(const key of held)if(env[key]!=='false')missing.push(key+' (must remain false for this release)');
+ const tenantKeys=['WHOP_TENANT_PAYMENTS_ENABLED','WHOP_TENANT_CHECKOUT_ENABLED','WHOP_TENANT_RECONCILER_ENABLED'];
+ for(const key of tenantKeys)if(!['true','false'].includes(env[key]))missing.push(key+' (explicit boolean required)');
+ if(tenantKeys.some(key=>env[key]==='true')){
+  if(env.WHOP_TENANT_SANDBOX!=='true')missing.push('WHOP_TENANT_SANDBOX (live tenant activation is held; sandbox required)');
+  if(env.WHOP_TENANT_PAYMENTS_ENABLED!=='true')missing.push('WHOP_TENANT_PAYMENTS_ENABLED');
+  for(const key of ['WHOP_TENANT_API_KEY','WHOP_TENANT_ACCOUNT_ID','WHOP_TENANT_CMS_ORIGIN','WHOP_TENANT_WEBHOOK_SECRET','WHOP_TENANT_SITE_DOMAIN'])need(key);
+  const ids=(env.WHOP_TENANT_SANDBOX_SITE_IDS||'').split(',').filter(Boolean);
+  if(!ids.length||ids.some(id=>!/^[a-f0-9-]{36}$/i.test(id)))missing.push('WHOP_TENANT_SANDBOX_SITE_IDS (sandbox site allowlist required)');
+  if((env.WHOP_TENANT_PREVIEW_SITE_IDS||'').split(',').filter(Boolean).some(id=>!ids.includes(id)))missing.push('WHOP_TENANT_PREVIEW_SITE_IDS (must be allowlisted)');
+  try{require('../../lib/tenantPayments/config').config(env)}catch(e){missing.push(e.message)}
+ }
  if(env.WHOP_ENABLED==='true'){
   if(env.WHOP_SANDBOX!=='false')missing.push('WHOP_SANDBOX (production must be explicit)');
   for(const key of ['WHOP_API_KEY','WHOP_ACCOUNT_ID','WHOP_WEBHOOK_SECRET'])need(key);
@@ -20,5 +31,5 @@ function check(env) {
  if(env.EMAIL_PROVIDER==='resend')need('RESEND_API_KEY');
  if(missing.length)throw Error('Release configuration incomplete: '+[...new Set(missing)].join(', '));
 }
-if(require.main===module){try{check(process.env);console.log('Production configuration verified; payment activation remains off')}catch(e){console.error(e.message);process.exitCode=1}}
+if(require.main===module){try{check(process.env);console.log('Deployment configuration verified; live tenant payments remain off')}catch(e){console.error(e.message);process.exitCode=1}}
 module.exports={check};

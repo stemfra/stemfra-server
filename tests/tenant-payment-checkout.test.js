@@ -55,3 +55,9 @@ test('lost hold during policy acceptance cannot dispatch a card payment',async()
  const retrieve=f.cfg.client.confirmationTokens.retrieve;f.cfg.client.confirmationTokens.retrieve=async()=>{const r=await retrieve();f.tables.site_bookings[0].status='canceled';return r;};
  await assert.rejects(f.engine.confirm(f.order,{token:'ctok_a',quoteId:'pq_a',policyAccepted:true,policyVersion:f.order.quote.refundPolicy.version}),/acceptance/);assert.equal(f.counts().charged,0);
 });
+
+test('scoped sandbox checkout rejects other sites before database or provider access',async()=>{
+ process.env.WHOP_TENANT_CHECKOUT_ENABLED='true';const f=fixture();f.cfg.sandboxSiteIds=['site-a'];
+ await assert.rejects(f.engine.seller('site-b'),/Online payments are unavailable/);
+ assert.equal((await f.engine.seller('site-a')).binding.site_id,'site-a');assert.equal(f.counts().charged,0);
+});
