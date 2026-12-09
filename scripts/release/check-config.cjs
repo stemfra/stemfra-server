@@ -11,12 +11,17 @@ function check(env) {
  const tenantKeys=['WHOP_TENANT_PAYMENTS_ENABLED','WHOP_TENANT_CHECKOUT_ENABLED','WHOP_TENANT_RECONCILER_ENABLED'];
  for(const key of tenantKeys)if(!['true','false'].includes(env[key]))missing.push(key+' (explicit boolean required)');
  if(tenantKeys.some(key=>env[key]==='true')){
-  if(env.WHOP_TENANT_SANDBOX!=='true')missing.push('WHOP_TENANT_SANDBOX (live tenant activation is held; sandbox required)');
+  if(!['true','false'].includes(env.WHOP_TENANT_SANDBOX))missing.push('WHOP_TENANT_SANDBOX (explicit mode required)');
+  if(env.WHOP_TENANT_SANDBOX!=='true'&&env.WHOP_TENANT_LIVE_ENABLED!=='true')missing.push('WHOP_TENANT_LIVE_ENABLED (explicit live activation required)');
   if(env.WHOP_TENANT_PAYMENTS_ENABLED!=='true')missing.push('WHOP_TENANT_PAYMENTS_ENABLED');
   for(const key of ['WHOP_TENANT_API_KEY','WHOP_TENANT_ACCOUNT_ID','WHOP_TENANT_CMS_ORIGIN','WHOP_TENANT_WEBHOOK_SECRET','WHOP_TENANT_SITE_DOMAIN'])need(key);
   const ids=(env.WHOP_TENANT_SANDBOX_SITE_IDS||'').split(',').filter(Boolean);
-  if(!ids.length||ids.some(id=>!/^[a-f0-9-]{36}$/i.test(id)))missing.push('WHOP_TENANT_SANDBOX_SITE_IDS (sandbox site allowlist required)');
+  if(env.WHOP_TENANT_SANDBOX==='true'&&(!ids.length||ids.some(id=>!/^[a-f0-9-]{36}$/i.test(id))))missing.push('WHOP_TENANT_SANDBOX_SITE_IDS (sandbox site allowlist required)');
   if((env.WHOP_TENANT_PREVIEW_SITE_IDS||'').split(',').filter(Boolean).some(id=>!ids.includes(id)))missing.push('WHOP_TENANT_PREVIEW_SITE_IDS (must be allowlisted)');
+  if(env.WHOP_TENANT_SANDBOX==='false'){
+   if(ids.length||env.WHOP_TENANT_PREVIEW_SITE_IDS)missing.push('Live tenant mode cannot include sandbox or preview sites');
+   need('WHOP_TENANT_WEBHOOK_ID');
+  }
   try{require('../../lib/tenantPayments/config').config(env)}catch(e){missing.push(e.message)}
  }
  if(env.WHOP_ENABLED==='true'){
@@ -31,5 +36,5 @@ function check(env) {
  if(env.EMAIL_PROVIDER==='resend')need('RESEND_API_KEY');
  if(missing.length)throw Error('Release configuration incomplete: '+[...new Set(missing)].join(', '));
 }
-if(require.main===module){try{check(process.env);console.log('Deployment configuration verified; live tenant payments remain off')}catch(e){console.error(e.message);process.exitCode=1}}
+if(require.main===module){try{check(process.env);console.log('Deployment configuration and explicit tenant payment mode verified')}catch(e){console.error(e.message);process.exitCode=1}}
 module.exports={check};

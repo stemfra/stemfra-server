@@ -28,3 +28,9 @@ test('unpaid or mismatched merchant, currency and amount cannot confirm a bookin
  assert.doesNotThrow(()=>assertPaid(payment,order));
  for(const patch of [{status:'pending'},{account_id:'biz_other'},{currency:'cad'},{id:'pay_other'},{metadata:{stemfra_order_id:'other'}},{total:{currency:'usd',amount:'39.99'}}])assert.throws(()=>assertPaid({...payment,...patch},order));
 });
+
+test('main tenant mode requires the runtime live activation gate',()=>{
+ const env={WHOP_TENANT_PAYMENTS_ENABLED:'true',WHOP_TENANT_API_KEY:'test-key',WHOP_TENANT_ACCOUNT_ID:'biz_test',WHOP_TENANT_SANDBOX:'false',WHOP_TENANT_CMS_ORIGIN:'https://cms.example.test'};
+ assert.throws(()=>config(env),/WHOP_TENANT_LIVE_ENABLED/);
+ assert.equal(config({...env,WHOP_TENANT_LIVE_ENABLED:'true'}).sandbox,false);
+});

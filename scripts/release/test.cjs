@@ -4,7 +4,7 @@ const files=[
 'environment-parity','checkout-origins','managed-website-purchase','managed-website-catalogue',
 'owner-subscription-offer','whop-core','whop-saved-cards','whop-cms-card-checkout','purchase-card-expiry',
 'frontdesk-checkout-handoff','booking-management-token','booking-management-routes','automatic-cancellation-refund',
- 'tenant-refund-queue','tenant-payment-checkout','tenant-class-checkout','tenant-payment-financial',
+ 'tenant-refund-queue','tenant-payment-policy','tenant-payment-checkout','tenant-class-checkout','tenant-payment-financial',
  'tenant-refund-choice','tenant-refund-authorization','appointment-refund-flow','appointment-refund-policy',
  'class-seat-hold','paid-provision-atomic','returning-owner-release','release-environment-transfer'
 ].map(name=>`tests/${name}.test.js`);

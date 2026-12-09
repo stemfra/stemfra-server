@@ -20,18 +20,19 @@ test('production configuration cannot activate tenant payments through a secret'
  const {check}=require('../scripts/release/check-config.cjs');
  const env=Object.fromEntries(['CMS_URL','CLIENT_URL','WEBSITES_ORIGIN','PUBLIC_BASE_URL','MARKETING_URL','SUPABASE_URL'].map(k=>[k,'https://example.test']));env.SUPABASE_SECRET_KEY='fixture';
  for(const k of ['WHOP_TENANT_PAYMENTS_ENABLED','WHOP_TENANT_CHECKOUT_ENABLED','WHOP_TENANT_REFUND_QUEUE_ENABLED','WHOP_TENANT_RECONCILER_ENABLED','CUSTOMER_BOOKING_MANAGEMENT_ENABLED','CUSTOMER_AUTO_REFUNDS_ENABLED','WHOP_CARD_SETUP_ENABLED'])env[k]='false';
- check(env);assert.throws(()=>check({...env,WHOP_TENANT_PAYMENTS_ENABLED:'true'}),/live tenant activation is held/);
+ check(env);assert.throws(()=>check({...env,WHOP_TENANT_PAYMENTS_ENABLED:'true'}),/explicit live activation required/);
 });
-test('deployed sandbox checkout requires scoped sites and never permits live activation',()=>{
+test('deployed tenant modes require explicit activation and isolated site settings',()=>{
  const {check}=require('../scripts/release/check-config.cjs');
  const id='311ffed8-32bc-4a5b-ae42-2682811ecd95';
  const env=Object.fromEntries(['CMS_URL','CLIENT_URL','WEBSITES_ORIGIN','PUBLIC_BASE_URL','MARKETING_URL','SUPABASE_URL'].map(k=>[k,'https://example.test']));env.SUPABASE_SECRET_KEY='fixture';
  for(const k of ['WHOP_TENANT_REFUND_QUEUE_ENABLED','CUSTOMER_BOOKING_MANAGEMENT_ENABLED','CUSTOMER_AUTO_REFUNDS_ENABLED','WHOP_CARD_SETUP_ENABLED'])env[k]='false';
  Object.assign(env,{WHOP_TENANT_PAYMENTS_ENABLED:'true',WHOP_TENANT_CHECKOUT_ENABLED:'true',WHOP_TENANT_RECONCILER_ENABLED:'true',WHOP_TENANT_SANDBOX:'true',WHOP_TENANT_SANDBOX_SITE_IDS:id,WHOP_TENANT_PREVIEW_SITE_IDS:id,WHOP_TENANT_API_KEY:'fixture',WHOP_TENANT_ACCOUNT_ID:'biz_fixture',WHOP_TENANT_CMS_ORIGIN:'https://cms.example.test',WHOP_TENANT_WEBHOOK_SECRET:'fixture',WHOP_TENANT_SITE_DOMAIN:'example.test'});
  check(env);
- assert.throws(()=>check({...env,WHOP_TENANT_SANDBOX:'false'}),/live tenant activation is held/);
+ assert.throws(()=>check({...env,WHOP_TENANT_SANDBOX:'false'}),/explicit live activation required/);
  assert.throws(()=>check({...env,WHOP_TENANT_SANDBOX_SITE_IDS:''}),/allowlist required/);
  assert.throws(()=>check({...env,WHOP_TENANT_REFUND_QUEUE_ENABLED:'true'}),/must remain false/);
+ const live={...env,WHOP_TENANT_SANDBOX:'false',WHOP_TENANT_LIVE_ENABLED:'true',WHOP_TENANT_SANDBOX_SITE_IDS:'',WHOP_TENANT_PREVIEW_SITE_IDS:'',WHOP_TENANT_WEBHOOK_ID:'hook_fixture'};check(live);assert.throws(()=>check({...live,WHOP_TENANT_SANDBOX_SITE_IDS:id}),/cannot include sandbox/);assert.throws(()=>check({...live,WHOP_TENANT_WEBHOOK_ID:''}),/WHOP_TENANT_WEBHOOK_ID/);
  assert.throws(()=>check({...env,WHOP_TENANT_PREVIEW_SITE_IDS:'22222222-2222-4222-8222-222222222222'}),/must be allowlisted/);
 });
 test('schema preflight rejects missing, renamed or changed applied migrations',()=>{
