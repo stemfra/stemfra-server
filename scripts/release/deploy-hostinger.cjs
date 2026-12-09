@@ -1,18 +1,21 @@
 // Send configuration as data, never as shell source. No customer transactions.
 const keys=require('./runtime-env.json');
 function serializeEnvironment(env,selected=keys){
- return selected.map(key=>{
+ return selected.filter(key=>env[key]!==undefined&&env[key]!==null&&String(env[key])!=='').map(key=>{
   const value=String(env[key]??'');
   if(value.includes('\0'))throw Error(`Invalid environment value: ${key}`);
   // Compose double quotes decode JSON escapes; $$ preserves literal dollars.
-  return `${key}=${JSON.stringify(value.replace(/\$/g,()=> '$$'))}`;
- }).join('\n')+'\n';
+  const encoded=/^[A-Za-z0-9_./:@%+?&=,;!~-]+$/.test(value)?value:JSON.stringify(value.replace(/\$/g,()=> '$$'));
+  return `${key}=${encoded}`;
+ }).join('\n');
 }
 function payload(env){
  if(!/^[a-f0-9]{40}$/.test(env.GITHUB_SHA||''))throw Error('Set GITHUB_SHA');
  if(!/^[\w.-]+\/[\w.-]+$/.test(env.GITHUB_REPOSITORY||''))throw Error('Set GITHUB_REPOSITORY');
  if(env.GITHUB_SERVER_URL!=='https://github.com')throw Error('Set GITHUB_SERVER_URL');
- return {project_name:'stemfra-server',content:`${env.GITHUB_SERVER_URL}/${env.GITHUB_REPOSITORY}/blob/${env.GITHUB_SHA}/docker-compose.yml`,environment:serializeEnvironment(env)};
+ const environment=serializeEnvironment(env);
+ if(environment.length>8192)throw Error('Hostinger environment exceeds its 8192-character limit. No deployment requested.');
+ return {project_name:'stemfra-server',content:`${env.GITHUB_SERVER_URL}/${env.GITHUB_REPOSITORY}/blob/${env.GITHUB_SHA}/docker-compose.yml`,environment};
 }
 async function deploy(env=process.env,request=fetch){
  require('./check-config.cjs').check(env);

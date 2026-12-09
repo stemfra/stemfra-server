@@ -8,7 +8,8 @@ test('runtime whitelist matches the canonical workflow environment',()=>{
 test('transfer encodes quotes and shell syntax as literal environment data',()=>{
  const v='{"name":"It\'s $HOME `uname` $(uname)"}\nnext';
  const result=serializeEnvironment({VALUE:v},['VALUE']);
- assert.equal(result,'VALUE='+JSON.stringify(v.replace(/\$/g,()=> '$$'))+'\n');
+ assert.equal(result,'VALUE='+JSON.stringify(v.replace(/\$/g,()=> '$$')));
+ assert.equal(serializeEnvironment({EMPTY:'',FLAG:'false'},['EMPTY','FLAG']),'FLAG=false');
  assert.throws(()=>serializeEnvironment({VALUE:'bad\0value'},['VALUE']),/VALUE/);
 });
 test('deployment is pinned to the exact approved commit and excludes tooling credentials',()=>{
@@ -17,4 +18,5 @@ test('deployment is pinned to the exact approved commit and excludes tooling cre
  assert.equal(body.content,`https://github.com/stemfra/stemfra-server/blob/${env.GITHUB_SHA}/docker-compose.yml`);
  assert.ok(!body.environment.includes('private-'));
  assert.throws(()=>payload({...env,GITHUB_SHA:'main'}),/GITHUB_SHA/);
+ assert.throws(()=>payload({...env,WEBSITE_BASIC_SEED_SITE_IDS:'x'.repeat(8193)}),/8192-character/);
 });
