@@ -6,8 +6,21 @@ function check(env) {
  for(const key of ['CMS_URL','CLIENT_URL','WEBSITES_ORIGIN','PUBLIC_BASE_URL','MARKETING_URL']) {
   try{const u=new URL(env[key]);if(u.protocol!=='https:'||/^(localhost|127\.|\[::1\])/.test(u.hostname)||u.username||u.password)throw Error();}catch{missing.push(key+' (public HTTPS required)')}
  }
- const held=['WHOP_TENANT_REFUND_QUEUE_ENABLED','CUSTOMER_BOOKING_MANAGEMENT_ENABLED','CUSTOMER_AUTO_REFUNDS_ENABLED','WHOP_CARD_SETUP_ENABLED'];
+ const held=['WHOP_CARD_SETUP_ENABLED'];
  for(const key of held)if(env[key]!=='false')missing.push(key+' (must remain false for this release)');
+ const automationKeys=['WHOP_TENANT_REFUND_QUEUE_ENABLED','CUSTOMER_BOOKING_MANAGEMENT_ENABLED','CUSTOMER_AUTO_REFUNDS_ENABLED'];
+ for(const key of automationKeys)if(!['true','false'].includes(env[key]))missing.push(key+' (explicit boolean required)');
+ if(env.CUSTOMER_BOOKING_MANAGEMENT_ENABLED==='true'){
+  if(!env.BOOKING_MANAGE_TOKEN_SECRET||env.BOOKING_MANAGE_TOKEN_SECRET.length<32)missing.push('BOOKING_MANAGE_TOKEN_SECRET (at least 32 characters required)');
+  if(env.BOOKING_MANAGE_PUBLIC_ORIGIN){try{const u=new URL(env.BOOKING_MANAGE_PUBLIC_ORIGIN);if(u.protocol!=='https:'||/^(localhost|127\.|\[::1\])/.test(u.hostname)||u.username||u.password||u.pathname!=='/'||u.search||u.hash)throw Error();}catch{missing.push('BOOKING_MANAGE_PUBLIC_ORIGIN (public HTTPS origin required)')}}
+ }
+ if(env.WHOP_TENANT_REFUND_QUEUE_ENABLED==='true'){
+  for(const key of ['WHOP_TENANT_PAYMENTS_ENABLED','WHOP_TENANT_RECONCILER_ENABLED'])if(env[key]!=='true')missing.push(key+' (refund queue dependency)');
+  if(env.BACKGROUND_JOBS_ENABLED==='false')missing.push('BACKGROUND_JOBS_ENABLED (refund queue requires worker)');
+ }
+ if(env.CUSTOMER_AUTO_REFUNDS_ENABLED==='true'){
+  for(const key of ['CUSTOMER_BOOKING_MANAGEMENT_ENABLED','WHOP_TENANT_REFUND_QUEUE_ENABLED'])if(env[key]!=='true')missing.push(key+' (automatic refund dependency)');
+ }
  const tenantKeys=['WHOP_TENANT_PAYMENTS_ENABLED','WHOP_TENANT_CHECKOUT_ENABLED','WHOP_TENANT_RECONCILER_ENABLED'];
  for(const key of tenantKeys)if(!['true','false'].includes(env[key]))missing.push(key+' (explicit boolean required)');
  if(tenantKeys.some(key=>env[key]==='true')){

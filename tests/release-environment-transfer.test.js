@@ -9,7 +9,8 @@ test('configuration readback waits for the accepted asynchronous update using re
 });
 test('runtime whitelist matches the canonical workflow environment',()=>{
  const text=fs.readFileSync(path.join(__dirname,'../.github/workflows/deploy.yml'),'utf8');
- const declared=[...text.matchAll(/^      ([A-Z][A-Z0-9_]*):/gm)].map(m=>m[1]);
+ // Webhook ID is provider preflight metadata, not consumed by the running API.
+ const declared=[...text.matchAll(/^      ([A-Z][A-Z0-9_]*):/gm)].map(m=>m[1]).filter(key=>key!=='WHOP_TENANT_WEBHOOK_ID');
  assert.deepEqual(require('../scripts/release/runtime-env.json'),declared);
 });
 test('transfer encodes quotes and shell syntax as literal environment data',()=>{
