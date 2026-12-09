@@ -1,3 +1,19 @@
+## Branded returning-account checkout, 2026-11-21
+
+Verified the existing US$5 payment and period-end cancellation, restored the public US$299 monthly price, and reconciled the site subscription. Marketing f0aa54be, CMS 6b0b07b and API 0e1ffd3 shipped. Reloading the original paid checkout reached CMS sign-in and resumed the existing session at Explore Studio setup. No repeat checkout, business-name form or verification code. Manual signed-out password and Google sign-in remain untested.
+
+## Branded checkout design release, 2026-11-21
+
+Marketing commit `f022ceea` is live. Production Pricing showed US$5 per month. Browser verification reached the checkout, mounted the shared Whop branding iframe under the left column and expanded Card to Billing address and Payment. A buyer-authorized transaction, receipt verification, renewal cancellation and public price restoration remain pending.
+
+## 2026-11-21 Branded production checkout retest
+
+Marketing release `375cae1e` deployed directly to Cloudflare Pages. The Address line 2 fix and express wallet availability check are live. Whop reported Apple Pay ready for www.stemfra.com. The US offer returned USD 500 cents and card configuration returned HTTP 200. Chrome reached the billing form from Subscribe. Device wallet approval and the buyer payment are pending. After payment verify the receipt, cancel renewal and restore the US$299 offer.
+
+## 2026-11-21 Marketplace handoff and Branded card test
+
+Peter requested one US$5 real-card payment through Branded website checkout. The previously recorded hidden Whop plan renews every 30 days. The custom checkout supports a private offer, but the local server environment has neither the private plan binding nor its access token. Live offer, amount due including tax, renewal handling and payment receipt remain unverified.
+
 ## 2026-11-13: Public Branded price restored; real-card testing paused
 
 - Restored the production USD catalogue to US$299/month and deactivated the temporary public US$5 price. Existing subscriptions were not changed. The private test facility remains separate.

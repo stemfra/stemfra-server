@@ -90,7 +90,7 @@ async function optIn(req, res) {
       to: e164,
       from: smsFromForNumber(e164), // market sender by destination (P31)
       body: OPT_IN_MESSAGE,
-      statusCallback: `${publicBaseUrl}/api/twilio/sms-status`,
+      statusCallback: `${publicBaseUrl()}/api/twilio/sms-status`,
     });
     confirmationSent = true;
   } catch (e) {

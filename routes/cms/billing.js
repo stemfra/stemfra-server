@@ -3,11 +3,15 @@ const router = express.Router();
 const catalogue = require('../../lib/managedWebsiteCatalogue');
 router.use(catalogue.middleware);
 
-function subscriptionQuoteGate(req, res, next) {
+async function subscriptionQuoteGate(req, res, next) {
   if (req.body?.currency !== 'USD') {
     return res.status(409).json({ error: 'Branded subscriptions use USD. Check Billing before starting another payment.' });
   }
-  return catalogue.newQuoteGate(req, res, next);
+  try {
+    const offer = await require('../../lib/siteWebsitePrice').siteWebsitePrice(req.body.siteId, req.body.currency);
+    if (req.body.pricingVersion !== offer.version) return res.status(409).json({ error: 'The subscription price has changed. Reload Billing before continuing.' });
+    return next();
+  } catch { return res.status(503).json({ error: 'Could not load your subscription price.' }); }
 }
 
 const { requireCmsAuth } = require('../../middleware/cmsAuth');
@@ -131,5 +135,20 @@ router.get('/charges/:chargeId/invoice', requireCmsAuth, invoicePdf);
 router.get('/charges/:chargeId/hosted-invoice', requireCmsAuth, hostedInvoice);
 router.post('/charges/:chargeId/receipt', requireCmsAuth, submitReceipt);
 router.post('/charges/:chargeId/claim', requireCmsAuth, claimPayment);
+
+// Website tier changes use a separate owner-only, deferred renewal path.
+router.get('/website-plan-change', requireCmsAuth, async(req,res)=>{
+ try{const siteId=req.query.siteId;if(typeof siteId!=='string'||!await require('../../middleware/cmsAuth').verifySiteOwnership(req.cmsUser.id,siteId))return res.status(403).json({error:'Not your site'});
+ const service=require('../../lib/whop/websitePlanChanges').runtime(),sub=await service.load(siteId);
+ const cards=(await require('../../lib/whop/savedCards').ownerCards(req.cmsUser.id,siteId)).cards;
+ res.json({change:sub?.metadata?.website_plan_change||null,effectiveAt:sub?.current_period_end,cards:cards.map(c=>({id:c.id,brand:c.brand,last4:c.last4}))});
+ }catch(e){res.status(e.status||503).json({error:e.message});}
+});
+router.post('/website-plan-change', requireCmsAuth, async(req,res)=>{
+ try{const {siteId,tier,methodId,cancel}=req.body||{};if(typeof siteId!=='string'||!await require('../../middleware/cmsAuth').verifySiteOwnership(req.cmsUser.id,siteId))return res.status(403).json({error:'Not your site'});
+ const service=require('../../lib/whop/websitePlanChanges').runtime();
+ res.json({change:cancel===true?await service.cancel(siteId,req.cmsUser.id):await service.schedule(siteId,req.cmsUser.id,tier,methodId)});
+ }catch(e){res.status(e.status||503).json({error:e.message});}
+});
 
 module.exports = router;

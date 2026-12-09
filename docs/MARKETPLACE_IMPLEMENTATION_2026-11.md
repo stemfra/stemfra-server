@@ -1,3 +1,7 @@
+## 2026-11-21 Marketplace handoff and Branded card test
+
+Marketplace claim and new-business checkout passed isolated tests. Browser acceptance reached the US$20 cart. Full payment, email, authenticated CMS setup and publication remain pending a dedicated sandbox plan and Smart seed. Hosted marketplace database changes remain on hold.
+
 # Marketplace implementation and activation runbook
 
 5 November2026. Local implementation only. Temporary Stemfra identity approved. Canonical decisions: [product plan](BEAUTY_WELLNESS_MARKETPLACE_PLAN_2026-11.md). Browser evidence: [platform acceptance](../../stemfra_platform/docs/marketplace/IMPLEMENTATION_2026-11-05.md).

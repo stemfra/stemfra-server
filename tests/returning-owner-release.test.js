@@ -1,0 +1,37 @@
+const {test}=require('node:test'),assert=require('node:assert/strict');
+const {createCodeSender}=require('../lib/purchaseVerification');
+test('returning verified owner can use existing login while new owners retain verification',async()=>{
+ let mails=0,isNew=false;
+ const db={from(){const q={update(){return q},eq(){return q},or(){return q},select(){return q},async maybeSingle(){return{data:{id:'purchase'}}}};return q},auth:{admin:{generateLink:async()=>({data:{user:{id:'owner',email_confirmed_at:isNew?null:'now'},properties:{email_otp:'fixture'}}})}}};
+ const send=createCodeSender({db,table:'purchases',save:async()=>{},mail:async()=>{mails++;return true},resumeUrl:()=>new URL('https://checkout.example.test/checkout'),setupName:'website',canUseExistingLogin:()=>true});
+ const purchase={id:'purchase',state:'paid',auth_user_id:'owner',new_account:false,snapshot:{paid:true,customer_email:'owner@example.test'}};
+ assert.deepEqual(await send(purchase,'fixture',true),{existingLogin:true});assert.equal(mails,0);
+ isNew=true;assert.equal((await send({...purchase,new_account:true},'fixture',true)).newAccount,true);assert.equal(mails,1);
+});
+test('release verification checks source digest as well as reported revision',async()=>{
+ const {verify}=require('../scripts/release/verify.cjs'),fetch=global.fetch;
+ try{global.fetch=async()=>({ok:true,json:async()=>({release:{revision:'approved',sourceDigest:'old'}})});
+ await assert.rejects(verify({url:'https://api.example.test/health',revision:'approved',digest:'new',attempts:1}),/does not match/);
+ global.fetch=async()=>({ok:true,json:async()=>({release:{revision:'approved',sourceDigest:'new'}})});
+ await verify({url:'https://api.example.test/health',revision:'approved',digest:'new',attempts:1});
+ }finally{global.fetch=fetch}
+});
+test('production configuration cannot activate tenant payments through a secret',()=>{
+ const {check}=require('../scripts/release/check-config.cjs');
+ const env=Object.fromEntries(['CMS_URL','CLIENT_URL','WEBSITES_ORIGIN','PUBLIC_BASE_URL','MARKETING_URL','SUPABASE_URL'].map(k=>[k,'https://example.test']));env.SUPABASE_SECRET_KEY='fixture';
+ for(const k of ['WHOP_TENANT_PAYMENTS_ENABLED','WHOP_TENANT_CHECKOUT_ENABLED','WHOP_TENANT_REFUND_QUEUE_ENABLED','WHOP_TENANT_RECONCILER_ENABLED','CUSTOMER_BOOKING_MANAGEMENT_ENABLED','CUSTOMER_AUTO_REFUNDS_ENABLED','WHOP_CARD_SETUP_ENABLED'])env[k]='false';
+ check(env);assert.throws(()=>check({...env,WHOP_TENANT_PAYMENTS_ENABLED:'true'}),/must remain false/);
+});
+test('schema preflight rejects missing, renamed or changed applied migrations',()=>{
+ const fs=require('node:fs'),path=require('node:path'),{checkRows,hash}=require('../scripts/release/check-schema.cjs');
+ const rows=require('../scripts/release/schema.json').map(item=>({...item,statements:[fs.readFileSync(path.join(__dirname,`../supabase/migrations/${item.version}_${item.name}.sql`),'utf8')]}));
+ checkRows(rows);assert.throws(()=>checkRows(rows.slice(1)),/prerequisite differs/);
+ assert.throws(()=>checkRows(rows.map((r,i)=>i? r:{...r,statements:['select 1;']})),/prerequisite differs/);
+ assert.notEqual(hash("select 'a b';"),hash("select 'ab';"));
+});
+test('frontend release waits for the backend contract rather than accepting an old healthy API',async()=>{
+ const {check}=require('../scripts/release/check-api.cjs'),fetch=global.fetch;
+ try{global.fetch=async()=>({ok:true,json:async()=>({status:'ok'})});await assert.rejects(check({origin:'https://api.example.test',attempts:1}),/compatible API/);
+ global.fetch=async()=>({ok:true,json:async()=>({release:{contract:'booking-checkout-v1'}})});await check({origin:'https://api.example.test',attempts:1});
+ }finally{global.fetch=fetch}
+});

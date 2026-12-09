@@ -100,6 +100,7 @@ app.use(cors({
 
 // Stripe webhook MUST be registered before express.json() — signature
 // verification needs the raw, unparsed request body.
+app.use('/api/tenant-payments/webhook', express.raw({type:'*/*',limit:'256kb'}), require('./routes/tenantPaymentWebhook'));
 app.use('/api/whop/webhook', express.raw({ type: '*/*', limit: '256kb' }), require('./routes/whopWebhook'));
 app.use('/api/stripe/webhook', express.raw({ type: '*/*' }), require('./routes/stripeWebhook'));
 // Airwallex deposit webhook (recon) — same raw-body requirement for HMAC verify.
@@ -119,6 +120,7 @@ app.use('/api/cms/leads', express.json({ limit: '40mb' }));
 // The SVG logo builder posts a composed vector (outlined text, up to ~400kb).
 app.use('/api/cms/brand-logo', express.json({ limit: '600kb' }));
 
+app.use('/api/marketplace/listings/:slug/requests', express.json({ limit: '9mb' }));
 app.use(express.json({ limit: '10kb' }));
 app.use(express.urlencoded({ extended: false }));
 app.use(busboy({ limits: { files: 1, fileSize: 105 * 1024 * 1024 } })); // 105MB headroom over the 100MB video cap; 30MB image cap also fits
@@ -128,6 +130,7 @@ app.get('/health', (req, res) => {
   res.status(200).json({
     status:    'ok',
     server:    'STEMfra API',
+    release: require('./lib/releaseInfo')(),
     timestamp: new Date().toISOString(),
   });
 });
@@ -136,6 +139,7 @@ app.get('/health', (req, res) => {
 app.use('/api/contact',  contactRoutes);
 app.use('/api/onboarding', require('./routes/onboarding'));
 app.use('/api/website-purchase', require('./routes/managedWebsitePurchase'));
+app.use('/api/marketplace-purchase', require('./lib/marketplaceCheckout').createMarketplaceCheckoutRouter());
 app.use('/api/claim', require('./routes/claim')); // public claim funnel (2026-08-19)
 app.use('/api/setup-call', require('./routes/setupCall'));  // public: marketing "Book a setup call" (video + Meet)
 app.use('/api/starters',   require('./routes/starters'));   // public Starter catalog (clone-to-onboard)
@@ -156,6 +160,7 @@ app.use('/api/site-emails',   require('./routes/emailPrefs'));
 app.use('/api/site-chat',     require('./routes/siteChat'));
 app.use('/api/concierge',     require('./routes/concierge'));
 app.use('/api/voice',         require('./routes/voice'));
+app.use('/api/tenant-checkout', require('./routes/tenantCheckout'));
 app.use('/api/site-bookings', siteBookingsRoutes);
 app.use('/api/marketplace', require('./routes/marketplace'));
 app.use('/api/admin/marketplace', require('./routes/admin/marketplace'));
@@ -163,6 +168,7 @@ app.use('/api/site-payments', sitePaymentsRoutes);
 app.use('/api/platform-billing', platformBillingRoutes);
 app.use('/api/site-memberships', siteMembershipsRoutes);
 app.use('/api/site-members', siteMembersRoutes);
+app.use('/api/booking-management',require('./routes/bookingManagement'));
 app.use('/api/cms/membership-plans', cmsMembershipPlansRouter);
 app.use('/api/cms/sms-consent', cmsSmsConsentRouter);
 app.use('/api/cms/subscriptions', cmsSubscriptionsRouter);
@@ -174,6 +180,8 @@ app.use('/api/cms/stock-photos', cmsStockPhotosRouter);
 app.use('/api/cms/brand-logo', require('./routes/cms/brandLogo')); // P25: find + import an existing logo
 app.use('/api/cms/service-catalog', require('./routes/cms/serviceCatalog')); // P39a: the wizard's tick-what-you-offer list
 app.use('/api/cms/team', require('./routes/cms/team')); // P39b: "Just me" solo profile
+app.use('/api/cms/tenant-payments', require('./routes/cms/tenantPayments'));
+app.use('/api/cms/refund-policy', require('./routes/cms/refundPolicy'));
 app.use('/api/cms/payments', cmsPaymentsRouter);
 app.use('/api/cms/site-publish', cmsPublishRouter);
 app.use('/api/cms/site-domain', cmsSiteDomainRouter);
@@ -255,6 +263,7 @@ server.listen(PORT, () => {
   // subscription per calendar month (Payoneer etc.; Stripe self-bills).
   startBillingCycleSweeper();
   require('./lib/whop/receipts').startReceiptSweeper();
+  require('./lib/whop/websitePlanChanges').start();
   require('./lib/whop/renewalReminders').startRenewalReminderSweeper();
   require('./lib/whop/accessLifecycle').startAccessLifecycleSweeper();
   require('./lib/domainActivation').startDomainActivationSweeper(); // custom domains go 'active' only once they really serve (2026-08-19)
@@ -267,6 +276,7 @@ server.listen(PORT, () => {
   // P12 direct-key payments: reconcile held (pending_payment) bookings against
   // Stripe — finalize paid-but-closed-tab checkouts, release abandoned holds.
   startBookingCheckoutSweeper();
+  require('./lib/tenantPayments/reconciler').start();
   // Lifecycle/marketing emails (N4): first-visit follow-up, etc. Opt-out honored.
   startLifecycleSweeper();
   // Venue memberships (P14 E2): stamp renewal_due/expired, send renewal reminders,

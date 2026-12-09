@@ -55,3 +55,27 @@ test('unpaid/foreign-owner/foreign-site rows cannot create a tenant; client exec
  const perms=(await f.db.query(`select has_function_privilege('anon','provision_paid_website(uuid,uuid,uuid,jsonb,uuid)','execute') as anon,has_function_privilege('authenticated','provision_paid_website(uuid,uuid,uuid,jsonb,uuid)','execute') as client`)).rows[0];assert.deepEqual(perms,{anon:false,client:false});
  }finally{await f.db.close();}
 });
+
+test('marketplace provisioning requires a Smart template and reuses the purchased site on retry', async () => {
+  const f = await fixture();
+  try {
+    await f.db.exec('create table marketplace_listings(id uuid primary key); create table templates(id uuid primary key,slug text,metadata jsonb)');
+    for (const file of ['20261120120000_marketplace_purchases.sql','20261120121000_marketplace_site_provision.sql','20261120122000_marketplace_publication.sql']) {
+      await f.db.exec(fs.readFileSync(path.join(__dirname, '../supabase/migrations', file), 'utf8'));
+    }
+    await f.db.query("insert into templates select template_id,'branded','{}' from sites where id=$1", [f.source]);
+    const receipt = { paid:true, status:'active', period_end:'2099-01-01', currency:'USD', monthly_cents:2000 };
+    await f.db.query("insert into marketplace_purchases(id,auth_user_id,secret_hash,sandbox,plan_id,currency,monthly_cents,selection,state,snapshot) values($1,$2,$3,true,'plan_example','USD',2000,'{}','paid',$4)", [f.purchase,f.user,'0'.repeat(64),receipt]);
+    const run = () => f.db.query('select provision_paid_marketplace($1,$2,$3,$4) as site', [f.purchase,f.user,f.source,f.plan()]);
+    const ready = async () => (await f.db.query('select marketplace_provisioning_ready($1) as ready',[f.source])).rows[0].ready;
+    assert.equal(await ready(),false);
+    await assert.rejects(run(), /smart_template_required/);
+    assert.equal(await f.count('companies'), 0);
+    await f.db.exec("update templates set slug='smart-site'");
+    assert.equal(await ready(),true);
+    const first = await run();
+    assert.equal((await run()).rows[0].site, first.rows[0].site);
+    assert.equal(await f.count('companies'), 1);
+    assert.equal(await f.count('marketplace_listings'), 0);
+  } finally { await f.db.close(); }
+});

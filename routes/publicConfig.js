@@ -24,6 +24,23 @@ router.get('/managed-website-offer', require('../lib/managedWebsiteCatalogue').m
   res.json({available:true,country,currency,monthlyCents:price.cents,version:price.version,offers:[{currency,monthlyCents:price.cents,version:price.version}]});
 });
 
+router.get('/website-plans', require('../lib/managedWebsiteCatalogue').middleware, (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  const plans = require('../lib/websitePlans');
+  const catalogue = require('../lib/managedWebsiteCatalogue');
+  const allowed = catalogue.available(req.headers['cf-ipcountry'], req.headers['cf-region'])
+    && catalogue.available(req.query.country, req.query.region);
+  let cfg;
+  try { cfg = require('../lib/whop/core').config(); } catch { cfg = null; }
+  res.json({ plans: Object.keys(plans.PLANS).map(tier => {
+    const plan = plans.offer(tier);
+    return { tier, name: plan.name, currency: plan.currency, monthlyCents: plan.cents,
+      ...(plan.smart ? { businessTypes: Object.keys(plans.basicSeeds()).map(slug => ({ slug,
+        name: { barbershops: 'Barbershop', salons: 'Beauty salon', massage: 'Massage', spa: 'Spa' }[slug] })) } : {}),
+      version: plan.version, available: allowed && !!cfg && plans.configured(cfg, tier) };
+  }) });
+});
+
 router.get('/', (_req, res) => {
   res.set('Cache-Control', 'public, max-age=3600');
   res.json({

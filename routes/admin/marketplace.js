@@ -5,7 +5,8 @@ const {requireStaffRole,PLATFORM_OPS}=require('../../middleware/staffAuth');
 const {CATEGORIES}=require('../../lib/marketplace');
 router.use(requireStaffRole(...PLATFORM_OPS));
 router.use((req,res,next)=>{res.set('Cache-Control','no-store');if(process.env.MARKETPLACE_ENABLED!=='true')return res.status(503).json({error:'Marketplace review is not enabled.'});next();});
-router.get('/requests',async(req,res)=>{const {data,error}=await db.from('marketplace_requests').select('id,listing_id,kind,name,email,message,status,created_at').in('status',['pending','reviewing']).order('created_at').limit(100);if(error)return res.status(503).json({error:'Could not load requests.'});res.json({requests:data});});
+router.get('/requests',async(req,res)=>{const {data,error}=await db.from('marketplace_requests').select('id,listing_id,kind,name,email,message,contact_details,status,created_at').in('status',['pending','reviewing']).order('created_at').limit(100);if(error)return res.status(503).json({error:'Could not load requests.'});res.json({requests:data});});
+router.get('/requests/:id/attachments',async(req,res)=>{const {data,error}=await db.from('marketplace_requests').select('attachments').eq('id',req.params.id).maybeSingle();if(error)return res.status(503).json({error:'Could not load attachments.'});if(!data)return res.status(404).json({error:'Request not found.'});res.json({attachments:data.attachments});});
 router.patch('/requests/:id',async(req,res)=>{
  const {status,resolution}=req.body||{};
  if(!['reviewing','resolved','rejected'].includes(status)||typeof resolution!=='string'||resolution.trim().length<10||resolution.length>2000)return res.status(400).json({error:'Enter a review outcome and resolution note.'});

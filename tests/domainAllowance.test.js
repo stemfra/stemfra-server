@@ -2,6 +2,11 @@ const {test} = require('node:test');
 const assert = require('node:assert/strict');
 const {domainAllowance} = require('../lib/domainAllowance');
 const active = {provider:'whop',status:'active',currency:'USD',monthly_amount_cents:29900,current_period_end:new Date(Date.now()+86400000).toISOString()};
+test('Basic has no included custom domain; Standard and Business retain the allowance', () => {
+  for (const key of ['managed_website_standard', 'managed_website_business'])
+    assert.equal(domainAllowance({...active,metadata:{website_plan_key:key}},3000).included,true);
+  assert.equal(domainAllowance({...active,metadata:{website_plan_key:'managed_website_basic'}},3000).eligible,false);
+});
 test('included registration respects the $30 boundary and rejects unknown prices',()=>{
   for (const amount of [1,1500,3000]) assert.equal(domainAllowance(active,amount).included,true);
   for (const amount of [null,0,-1,3001,NaN,Infinity,12.5]) assert.equal(domainAllowance(active,amount).included,false);

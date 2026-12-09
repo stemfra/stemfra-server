@@ -5,6 +5,15 @@ router.use(catalogue.middleware);
 const { requireCmsAuth } = require('../../middleware/cmsAuth');
 const { createSite, cloneOwnSite, deleteOwnSite, restoreOwnSite, updateBusinessName } = require('../../controllers/cms/sitesController');
 
+router.get('/:siteId/website-entitlements', requireCmsAuth, async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  try {
+    const site = await require('../../middleware/cmsAuth').verifySiteOwnership(req.cmsUser.id, req.params.siteId);
+    if (!site) return res.status(403).json({ error: 'You do not have access to this site.' });
+    res.json(await require('../../lib/websiteEntitlements').websiteEntitlements(require('../../config/supabase'), site.id));
+  } catch (error) { res.status(error.status || 503).json({ error: 'Subscription access is temporarily unavailable.' }); }
+});
+
 // Owner self-serve "+ New site" — provision an additional site for the
 // authenticated owner.
 router.get('/subscription-offer', requireCmsAuth, async (req, res) => {

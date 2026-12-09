@@ -1,5 +1,7 @@
 # Website service tiers
 
+**19 November planning update:** Read the [accepted Smart and Branded agreement](ROADMAP.md#2026-11-19-smart-and-branded-service-agreement) before using the historical proposals below. Both CMS structures are retained; Branded stays intact. Setup responsibilities, allowances, support terms, optional AI and the possible additional-website pause remain unresolved. No new price or implementation is authorised.
+
 Current brand/scope and delivery authority: [beauty/wellness marketplace plan](BEAUTY_WELLNESS_MARKETPLACE_PLAN_2026-11.md). Marketplace is a new brand under Stemfra; Smart Site is its offering, with a shared CMS and beauty/wellness-only marketplace scope. Historical wording below does not activate prices.
 
 Discussion recorded 4 November 2026. Status: agreed product direction for planning, not authorization to implement, change prices, configure Whop or deploy.

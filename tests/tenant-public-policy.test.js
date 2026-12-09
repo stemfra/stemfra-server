@@ -1,0 +1,9 @@
+const {test}=require('node:test');const assert=require('node:assert/strict');
+const {publicPolicy}=require('../lib/tenantPayments/publicPolicy');
+const {snapshotPolicy}=require('../lib/tenantPayments/refundPolicy');
+const checkoutId='11111111-1111-4111-8111-111111111111';
+function setup({site='site-a',sandbox=true,status='live'}={}){const calls=[];return {calls,cfg:{sandbox:true},siteId:'site-a',checkoutId,allowedStatuses:()=>['live'],db:{from(table){const filters={};const q={select(fields){calls.push({table,fields,filters});return q;},eq(k,v){filters[k]=v;return q;},async maybeSingle(){if(table==='sites')return {data:{id:'site-a',status,booking_config:{online_refund_policy:{mode:'strict'}}}};return {data:filters.site_id===site&&filters.sandbox===sandbox&&filters.id===checkoutId?{quote:{refundPolicy:snapshotPolicy({mode:'moderate'})}}:null};}};return q;}}};}
+test('booking snapshot wins over subsequently changed business policy; exposes legal text only',async()=>{const f=setup(),r=await publicPolicy(f);assert.match(r.text,/retain 25%/);assert.deepEqual(Object.keys(r).sort(),['text','version']);assert.equal(f.calls[1].fields,'quote');});
+test('current public policy uses the business setting when no booking is supplied',async()=>{const f=setup();delete f.checkoutId;const r=await publicPolicy(f);assert.match(r.text,/retain 50% of the payment as a cancellation fee/);});
+test('a booking from another site or environment is never disclosed',async()=>{for(const patch of [{site:'site-b'},{sandbox:false}])await assert.rejects(publicPolicy(setup(patch)),{status:404});});
+test('private sites, malformed references and unavailable configuration fail closed',async()=>{await assert.rejects(publicPolicy(setup({status:'draft'})),{status:404});await assert.rejects(publicPolicy({...setup(),checkoutId:'invalid'}),{status:404});await assert.rejects(publicPolicy({...setup(),cfg:null}),{status:503});});

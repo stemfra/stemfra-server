@@ -167,3 +167,23 @@ test('CMS regional prices bind currency and preserve provider financial history'
   }
  }finally{await db.close();}
 });
+
+for (const [tier, cents] of [['basic',5000],['standard',19900],['business',29900]]) test(`${tier} paid reconciliation preserves amount, plan identity and receipt replay safety`, async () => {
+ const f=await setup(false);
+ try {
+  await f.db.exec('create schema auth; create table auth.users(id uuid primary key)');
+  await f.db.exec(fs.readFileSync(path.join(__dirname,'../docs/migrations/20261103_managed_website_catalogue.sql'),'utf8'));
+  await f.db.exec(fs.readFileSync(path.join(__dirname,'../docs/migrations/20261203_website_plan_tiers.sql'),'utf8'));
+  const key=`managed_website_${tier}`;
+  await f.db.query('update public.whop_checkout_intents set plan_key=$1',[key]);
+  const snapshot={...f.snapshot,plan_key:key,monthly_cents:cents,amount_cents:cents,line_items:[{label:tier,cents}]};
+  await assert.rejects(f.apply('wrong-price',{...snapshot,monthly_cents:cents+1}),/subscription_price_mismatch/);
+  await f.apply('tiers-paid',snapshot);await f.apply('tiers-paid',snapshot);
+  const sub=(await f.db.query('select * from subscriptions')).rows[0];
+  assert.equal(sub.monthly_amount_cents,cents);
+  assert.equal(sub.metadata.website_plan_key,key);
+  assert.equal(sub.metadata.plan_label,tier[0].toUpperCase()+tier.slice(1));
+  assert.equal((await f.db.query('select count(*)::int as n from billing_charges')).rows[0].n,1);
+  assert.equal((await f.db.query("select count(*)::int as n from managed_website_prices where sandbox and active")).rows[0].n,4);
+ } finally {await f.db.close();}
+});

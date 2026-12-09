@@ -48,6 +48,13 @@
 #   (STEMFRA_ADMIN_SECRET is intentionally NOT set — the staff-only
 #    /api/platform-billing/* endpoints fail closed in prod until staff auth ships.)
 #
+#   Customer booking management (all feature gates remain separately approved):
+#     - CUSTOMER_BOOKING_MANAGEMENT_ENABLED_PROD  Leave unset/false until activation.
+#     - CUSTOMER_AUTO_REFUNDS_ENABLED_PROD       Leave unset/false until activation.
+#     - BOOKING_MANAGE_TOKEN_SECRET_PROD         Server-only, stable, at least 32 characters.
+#     - BOOKING_MANAGE_PUBLIC_ORIGIN_PROD        Optional HTTPS origin; normally unset
+#                                               so each tenant uses its own domain.
+#
 #   Variables:
 #     - HOSTINGER_VM_ID          Numeric VPS ID (the "1555257" in your VPS URL)
 #
@@ -61,16 +68,195 @@ on:
   push:
     branches:
       - main
+  pull_request:
+    branches: [main]
   workflow_dispatch: # allows manual trigger from the Actions tab
 
+permissions:
+  contents: read
+concurrency:
+  group: stemfra-server-${{ github.ref }}
+  cancel-in-progress: false
 jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: node scripts/release/check-files.cjs
+      - run: npm ci
+      - run: npm run test:release
+      - name: Install isolated PostgreSQL test tools
+        run: sudo apt-get update && sudo apt-get install -y postgresql-17
+      - run: npm run test:release:postgres
+        env:
+          RESCHEDULE_PG_BIN: /usr/lib/postgresql/17/bin
+      - name: Validate container build
+        run: docker build -t stemfra-server:checked .
   deploy:
+    needs: validate
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     name: Redeploy stemfra-server
     runs-on: ubuntu-latest
+    env:
+      NODE_ENV: "production"
+      RELEASE_REVISION: "${{ github.sha }}"
+      WEBSITES_ORIGIN: "https://websites.stemfra.com"
+      WHOP_PLAN_MANAGED_WEBSITE_BASIC: "${{ secrets.WHOP_PLAN_MANAGED_WEBSITE_BASIC_PROD }}"
+      WHOP_PLAN_MANAGED_WEBSITE_STANDARD: "${{ secrets.WHOP_PLAN_MANAGED_WEBSITE_STANDARD_PROD }}"
+      WHOP_PLAN_MANAGED_WEBSITE_BUSINESS: "${{ secrets.WHOP_PLAN_MANAGED_WEBSITE_BUSINESS_PROD }}"
+      WEBSITE_BASIC_SEED_SITE_IDS: "${{ secrets.WEBSITE_BASIC_SEED_SITE_IDS_PROD }}"
+      WHOP_ENABLED: "${{ secrets.WHOP_ENABLED_PROD || 'false' }}"
+      MANAGED_WEBSITE_PURCHASE_ENABLED: "${{ secrets.MANAGED_WEBSITE_PURCHASE_ENABLED_PROD || 'false' }}"
+      WHOP_SANDBOX: "false"
+      WHOP_TENANT_PAYMENTS_ENABLED: "false"
+      WHOP_TENANT_CHECKOUT_ENABLED: "false"
+      WHOP_TENANT_SANDBOX: "false"
+      WHOP_TENANT_API_KEY: "${{ secrets.WHOP_TENANT_API_KEY_PROD }}"
+      WHOP_TENANT_ACCOUNT_ID: "${{ secrets.WHOP_TENANT_ACCOUNT_ID_PROD }}"
+      WHOP_TENANT_CMS_ORIGIN: "${{ secrets.WHOP_TENANT_CMS_ORIGIN_PROD }}"
+      WHOP_TENANT_RETURN_ORIGINS: "${{ secrets.WHOP_TENANT_RETURN_ORIGINS_PROD }}"
+      WHOP_TENANT_SITE_DOMAIN: "${{ secrets.WHOP_TENANT_SITE_DOMAIN_PROD }}"
+      WHOP_TENANT_PREVIEW_SITE_IDS: ""
+      WHOP_TENANT_WEBHOOK_SECRET: "${{ secrets.WHOP_TENANT_WEBHOOK_SECRET_PROD }}"
+      WHOP_TENANT_REFUND_QUEUE_ENABLED: "false"
+      WHOP_TENANT_RECONCILER_ENABLED: "false"
+      CUSTOMER_BOOKING_MANAGEMENT_ENABLED: "false"
+      CUSTOMER_AUTO_REFUNDS_ENABLED: "false"
+      BOOKING_MANAGE_TOKEN_SECRET: "${{ secrets.BOOKING_MANAGE_TOKEN_SECRET_PROD }}"
+      BOOKING_MANAGE_PUBLIC_ORIGIN: "${{ secrets.BOOKING_MANAGE_PUBLIC_ORIGIN_PROD }}"
+      WHOP_PLAN_MANAGED_WEBSITE_PRIVATE_TEST: "${{ secrets.WHOP_PLAN_MANAGED_WEBSITE_PRIVATE_TEST_PROD }}"
+      WHOP_PRIVATE_TEST_TOKEN: "${{ secrets.WHOP_PRIVATE_TEST_TOKEN_PROD }}"
+      WHOP_ACCOUNT_ID: "${{ secrets.WHOP_ACCOUNT_ID_PROD }}"
+      WHOP_API_KEY: "${{ secrets.WHOP_API_KEY_PROD }}"
+      WHOP_WEBHOOK_SECRET: "${{ secrets.WHOP_WEBHOOK_SECRET_PROD }}"
+      WHOP_RECEIPT_EMAIL_ENABLED: "false"
+      WHOP_PLAN_MANAGED_WEBSITE: "${{ secrets.WHOP_PLAN_MANAGED_WEBSITE_PROD }}"
+      WHOP_PLAN_MANAGED_WEBSITE_CAD: "${{ secrets.WHOP_PLAN_MANAGED_WEBSITE_CAD_PROD }}"
+      WHOP_PLAN_MANAGED_WEBSITE_GBP: "${{ secrets.WHOP_PLAN_MANAGED_WEBSITE_GBP_PROD }}"
+      WHOP_PLAN_MANAGED_WEBSITE_KES: "${{ secrets.WHOP_PLAN_MANAGED_WEBSITE_KES_PROD }}"
+      WHOP_WEBHOOK_QUEUE_ENABLED: "${{ secrets.WHOP_WEBHOOK_QUEUE_ENABLED_PROD || 'false' }}"
+      WHOP_SAVED_CARD_ENABLED: "${{ secrets.WHOP_SAVED_CARD_ENABLED_PROD || 'false' }}"
+      WHOP_CARD_SETUP_ENABLED: "false"
+      WEBSITE_DOMAIN_ATTACHMENT_ENABLED: "${{ secrets.WEBSITE_DOMAIN_ATTACHMENT_ENABLED_PROD || 'false' }}"
+      WHOP_WEBSITE_PLAN_CHANGES_ENABLED: "${{ secrets.WHOP_WEBSITE_PLAN_CHANGES_ENABLED_PROD || 'false' }}"
+      WHOP_WEBSITE_PLAN_CHANGES_PRODUCTION: "${{ secrets.WHOP_WEBSITE_PLAN_CHANGES_PRODUCTION_PROD || 'false' }}"
+      WHOP_ACCESS_LIFECYCLE_ENABLED: "${{ secrets.WHOP_ACCESS_LIFECYCLE_ENABLED_PROD || 'false' }}"
+      WHOP_ACCESS_EMAILS_ENABLED: "${{ secrets.WHOP_ACCESS_EMAILS_ENABLED_PROD || 'false' }}"
+      WHOP_RENEWAL_REMINDERS_ENABLED: "false"
+      WHOP_PLAN_LAUNCH_STARTER: "${{ vars.WHOP_PLAN_LAUNCH_STARTER }}"
+      WHOP_PLAN_LAUNCH_GROWTH: "${{ vars.WHOP_PLAN_LAUNCH_GROWTH }}"
+      WHOP_PLAN_LAUNCH_BUSINESS: "${{ vars.WHOP_PLAN_LAUNCH_BUSINESS }}"
+      WHOP_RETURN_ORIGIN: "${{ secrets.WHOP_RETURN_ORIGIN_PROD }}"
+      WHOP_WEBSITE_CUSTOM_PRODUCTION: "${{ secrets.WHOP_WEBSITE_CUSTOM_PRODUCTION || 'false' }}"
+      WHOP_CMS_CARD_CHECKOUT_PRODUCTION: "${{ secrets.WHOP_CMS_CARD_CHECKOUT_PRODUCTION || 'false' }}"
+      PORT: "4000"
+      API_HOST: "api.stemfra.com"
+      CLIENT_URL: "https://stemfra.com"
+      CLIENT_ALTERNATE_URL: "https://www.stemfra.com"
+      CORS_ALLOWED_ORIGINS: "${{ secrets.CORS_ALLOWED_ORIGINS_PROD }}"
+      SUPABASE_URL: "https://acxepovfklgthxmteqxr.supabase.co"
+      SUPABASE_SECRET_KEY: "${{ secrets.SUPABASE_SECRET_KEY }}"
+      GMAIL_USER: "admin@stemfra.com"
+      GMAIL_APP_PASSWORD: "${{ secrets.GMAIL_APP_PASSWORD }}"
+      NOTIFY_EMAIL: "support@stemfra.com"
+      LOGO_URL: "https://stemfra.com/stemfra_logo.png"
+      EMAIL_PROVIDER: "resend"
+      RESEND_API_KEY: "${{ secrets.RESEND_API_KEY }}"
+      RESEND_FROM_DOMAIN: "mail.stemfra.com"
+      RESEND_FROM_ADDRESS: "notifications@mail.stemfra.com"
+      INBOUND_REPLY_DOMAIN: "${{ secrets.INBOUND_REPLY_DOMAIN }}"
+      RESEND_INBOUND_SECRET: "${{ secrets.RESEND_INBOUND_SECRET }}"
+      TWILIO_ACCOUNT_SID: "${{ secrets.TWILIO_ACCOUNT_SID }}"
+      TWILIO_AUTH_TOKEN: "${{ secrets.TWILIO_AUTH_TOKEN }}"
+      TWILIO_API_KEY_SID: "${{ secrets.TWILIO_API_KEY_SID }}"
+      TWILIO_API_KEY_SECRET: "${{ secrets.TWILIO_API_KEY_SECRET }}"
+      TWILIO_PHONE_NUMBER: "${{ secrets.TWILIO_PHONE_NUMBER }}"
+      TWILIO_PHONE_NUMBER_GB: "${{ secrets.TWILIO_PHONE_NUMBER_GB }}"
+      TWILIO_PHONE_NUMBER_CA: "${{ secrets.TWILIO_PHONE_NUMBER_CA }}"
+      VOICE_PHONE_NUMBER_GB: "${{ secrets.VOICE_PHONE_NUMBER_GB }}"
+      VOICE_PHONE_NUMBER_CA: "${{ secrets.VOICE_PHONE_NUMBER_CA }}"
+      TWILIO_TWIML_APP_SID: "${{ secrets.TWILIO_TWIML_APP_SID }}"
+      PUBLIC_BASE_URL: "https://api.stemfra.com"
+      MARKETING_URL: "https://stemfra.com"
+      N8N_LEADGEN_COLD_URL: "https://n8n.srv1555257.hstgr.cloud/webhook/leadgen-cold"
+      N8N_WEBHOOK_SECRET: "${{ secrets.N8N_WEBHOOK_SECRET }}"
+      STACY_MODEL: "gpt-6-luna"
+      FRONTDESK_MODEL: "gpt-6-luna"
+      CONCIERGE_MODEL: "gpt-6-luna"
+      OPENAI_API_KEY: "${{ secrets.OPENAI_API_KEY }}"
+      ELEVENLABS_API_KEY: "${{ secrets.ELEVENLABS_API_KEY }}"
+      VOICE_MODEL: "gpt-6-luna"
+      VOICE_PHONE_NUMBER: "+16672205540"
+      LEADGEN_MODEL: "gpt-6-luna"
+      APIFY_TOKEN: "${{ secrets.APIFY_TOKEN }}"
+      GOOGLE_SA_CLIENT_EMAIL: "${{ secrets.GOOGLE_SA_CLIENT_EMAIL }}"
+      GOOGLE_SA_PRIVATE_KEY: "${{ secrets.GOOGLE_SA_PRIVATE_KEY }}"
+      MARK_EMAIL: "mark@stemfra.com"
+      STEMFRA_MAILING_ADDRESS: "${{ secrets.STEMFRA_MAILING_ADDRESS }}"
+      BRANDFETCH_API_KEY: "${{ secrets.BRANDFETCH_API_KEY }}"
+      CLOUDINARY_CLOUD_NAME: "${{ secrets.CLOUDINARY_CLOUD_NAME }}"
+      CLOUDINARY_API_KEY: "${{ secrets.CLOUDINARY_API_KEY }}"
+      CLOUDINARY_API_SECRET: "${{ secrets.CLOUDINARY_API_SECRET }}"
+      UNSPLASH_ACCESS_KEY: "${{ secrets.UNSPLASH_ACCESS_KEY }}"
+      MOCKUP_RENDER_URL: "https://crm.stemfra.com"
+      RECON_ENABLED: "true"
+      STAFF_TRANSFER_PHONE: "${{ secrets.STAFF_TRANSFER_PHONE }}"
+      SETUP_CALL_HOST_EMAIL: "${{ secrets.SETUP_CALL_HOST_EMAIL }}"
+      SETUP_CALL_ATTENDEES: "${{ secrets.SETUP_CALL_ATTENDEES }}"
+      SETUP_CALL_BUSY_EMAILS: "${{ secrets.SETUP_CALL_BUSY_EMAILS }}"
+      LEADGEN_API_URL: "https://leads-api.stemfra.com"
+      LEADGEN_OPS_SECRET: "${{ secrets.LEADGEN_OPS_SECRET }}"
+      EXPENSE_MB2_USER: "peter.space.io@gmail.com"
+      EXPENSE_MB2_PASS: "${{ secrets.EXPENSE_MB2_PASS }}"
+      CLOUDFLARE_ACCOUNT_ID: "${{ secrets.CLOUDFLARE_ACCOUNT_ID }}"
+      CLOUDFLARE_ZONE_ID: "${{ secrets.CLOUDFLARE_ZONE_ID }}"
+      TENANT_WILDCARD_ROUTING: "true"
+      TENANT_CUSTOM_HOSTNAMES: "true"
+      CLOUDFLARE_API_TOKEN: "${{ secrets.CLOUDFLARE_API_TOKEN }}"
+      AIRWALLEX_CLIENT_ID: "${{ secrets.AIRWALLEX_CLIENT_ID }}"
+      AIRWALLEX_API_KEY: "${{ secrets.AIRWALLEX_API_KEY }}"
+      AIRWALLEX_WEBHOOK_SECRET: "${{ secrets.AIRWALLEX_WEBHOOK_SECRET }}"
+      GITHUB_REPO_OWNER: "peterspace"
+      GITHUB_REPO_OWNER_ID_CLOUDFLARE: "98526111"
+      GITHUB_REPO_NAME_CLOUDFLARE: "stemfra-platform"
+      GITHUB_REPO_ID_CLOUDFLARE: "1275389305"
+      GITHUB_BRANCH: "main"
+      STRIPE_SECRET_KEY: "${{ secrets.STRIPE_SECRET_KEY }}"
+      STRIPE_PUBLISHABLE_KEY: "${{ secrets.STRIPE_PUBLISHABLE_KEY }}"
+      STRIPE_WEBHOOK_SECRET: "${{ secrets.STRIPE_WEBHOOK_SECRET }}"
+      ONLINE_PAYMENTS_ENABLED: "false"
+      STRIPE_APPLICATION_FEE_BPS: "0"
+      STRIPE_PROCESSING_PCT_BPS: "290"
+      STRIPE_PROCESSING_FIXED_CENTS: "30"
+      STRIPE_SUBSCRIPTION_APP_FEE_PCT: "0"
+      PAYMENT_CREDENTIALS_KEK: "${{ secrets.PAYMENT_CREDENTIALS_KEK }}"
+      COMMISSION_SCHEDULER_ENABLED: "true"
+      MAPBOX_PUBLIC_TOKEN: "${{ secrets.MAPBOX_PUBLIC_TOKEN }}"
+      CMS_URL: "https://cms.stemfra.com"
+      PLATFORM_BILLING_RETURN_URL: "https://cms.stemfra.com"
+      DOMAIN_REGISTRAR: "porkbun"
+      PORKBUN_API_KEY: "${{ secrets.PORKBUN_API_KEY }}"
+      PORKBUN_SECRET_API_KEY: "${{ secrets.PORKBUN_SECRET_API_KEY }}"
+      STEMFRA_ADMIN_SECRET: "${{ secrets.STEMFRA_ADMIN_SECRET }}"
     steps:
       - name: Checkout
         uses: actions/checkout@v5
 
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Validate exact production environment before deploy
+        run: node scripts/release/check-config.cjs
+      - name: Verify enabled billing configuration without transactions
+        run: node scripts/release/check-provider.cjs
+      - name: Verify database prerequisites without applying migrations
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+        run: node scripts/release/check-schema.cjs
       - name: Deploy to Hostinger
         uses: hostinger/deploy-on-vps@v2
         with:
@@ -86,123 +272,150 @@ jobs:
           # Non-sensitive values are hardcoded (also visible in .env.example).
           # Sensitive values come from GitHub Secrets.
           environment-variables: |
-            NODE_ENV=production
-            WHOP_ENABLED=${{ secrets.WHOP_ENABLED_PROD || 'false' }}
-            MANAGED_WEBSITE_PURCHASE_ENABLED=${{ secrets.MANAGED_WEBSITE_PURCHASE_ENABLED_PROD || 'false' }}
-            WHOP_SANDBOX=false
-            WHOP_PLAN_MANAGED_WEBSITE_PRIVATE_TEST=${{ secrets.WHOP_PLAN_MANAGED_WEBSITE_PRIVATE_TEST_PROD }}
-            WHOP_PRIVATE_TEST_TOKEN=${{ secrets.WHOP_PRIVATE_TEST_TOKEN_PROD }}
-            WHOP_ACCOUNT_ID=${{ secrets.WHOP_ACCOUNT_ID_PROD }}
-            WHOP_API_KEY=${{ secrets.WHOP_API_KEY_PROD }}
-            WHOP_WEBHOOK_SECRET=${{ secrets.WHOP_WEBHOOK_SECRET_PROD }}
-            WHOP_RECEIPT_EMAIL_ENABLED=false
-            WHOP_PLAN_MANAGED_WEBSITE=${{ secrets.WHOP_PLAN_MANAGED_WEBSITE_PROD }}
-            WHOP_PLAN_MANAGED_WEBSITE_CAD=${{ secrets.WHOP_PLAN_MANAGED_WEBSITE_CAD_PROD }}
-            WHOP_PLAN_MANAGED_WEBSITE_GBP=${{ secrets.WHOP_PLAN_MANAGED_WEBSITE_GBP_PROD }}
-            WHOP_PLAN_MANAGED_WEBSITE_KES=${{ secrets.WHOP_PLAN_MANAGED_WEBSITE_KES_PROD }}
-            WHOP_WEBHOOK_QUEUE_ENABLED=${{ secrets.WHOP_WEBHOOK_QUEUE_ENABLED_PROD || 'false' }}
-            WHOP_SAVED_CARD_ENABLED=${{ secrets.WHOP_SAVED_CARD_ENABLED_PROD || 'false' }}
-            WHOP_ACCESS_LIFECYCLE_ENABLED=${{ secrets.WHOP_ACCESS_LIFECYCLE_ENABLED_PROD || 'false' }}
-            WHOP_ACCESS_EMAILS_ENABLED=${{ secrets.WHOP_ACCESS_EMAILS_ENABLED_PROD || 'false' }}
-            WHOP_RENEWAL_REMINDERS_ENABLED=false
-            WHOP_PLAN_LAUNCH_STARTER=${{ vars.WHOP_PLAN_LAUNCH_STARTER }}
-            WHOP_PLAN_LAUNCH_GROWTH=${{ vars.WHOP_PLAN_LAUNCH_GROWTH }}
-            WHOP_PLAN_LAUNCH_BUSINESS=${{ vars.WHOP_PLAN_LAUNCH_BUSINESS }}
-            WHOP_RETURN_ORIGIN=${{ secrets.WHOP_RETURN_ORIGIN_PROD }}
-            WHOP_WEBSITE_CUSTOM_PRODUCTION=${{ secrets.WHOP_WEBSITE_CUSTOM_PRODUCTION || 'false' }}
-            WHOP_CMS_CARD_CHECKOUT_PRODUCTION=${{ secrets.WHOP_CMS_CARD_CHECKOUT_PRODUCTION || 'false' }}
-            PORT=4000
-            API_HOST=api.stemfra.com
-            CLIENT_URL=https://stemfra.com
-            CLIENT_ALTERNATE_URL=https://www.stemfra.com
-            CORS_ALLOWED_ORIGINS=${{ secrets.CORS_ALLOWED_ORIGINS_PROD }}
-            SUPABASE_URL=https://acxepovfklgthxmteqxr.supabase.co
-            SUPABASE_SECRET_KEY=${{ secrets.SUPABASE_SECRET_KEY }}
-            GMAIL_USER=admin@stemfra.com
-            GMAIL_APP_PASSWORD=${{ secrets.GMAIL_APP_PASSWORD }}
-            NOTIFY_EMAIL=support@stemfra.com
-            LOGO_URL=https://stemfra.com/stemfra_logo.png
-            EMAIL_PROVIDER=resend
-            RESEND_API_KEY=${{ secrets.RESEND_API_KEY }}
-            RESEND_FROM_DOMAIN=mail.stemfra.com
-            RESEND_FROM_ADDRESS=notifications@mail.stemfra.com
-            INBOUND_REPLY_DOMAIN=${{ secrets.INBOUND_REPLY_DOMAIN }}
-            RESEND_INBOUND_SECRET=${{ secrets.RESEND_INBOUND_SECRET }}
-            TWILIO_ACCOUNT_SID=${{ secrets.TWILIO_ACCOUNT_SID }}
-            TWILIO_AUTH_TOKEN=${{ secrets.TWILIO_AUTH_TOKEN }}
-            TWILIO_API_KEY_SID=${{ secrets.TWILIO_API_KEY_SID }}
-            TWILIO_API_KEY_SECRET=${{ secrets.TWILIO_API_KEY_SECRET }}
-            TWILIO_PHONE_NUMBER=${{ secrets.TWILIO_PHONE_NUMBER }}
-            TWILIO_PHONE_NUMBER_GB=${{ secrets.TWILIO_PHONE_NUMBER_GB }}
-            TWILIO_PHONE_NUMBER_CA=${{ secrets.TWILIO_PHONE_NUMBER_CA }}
-            VOICE_PHONE_NUMBER_GB=${{ secrets.VOICE_PHONE_NUMBER_GB }}
-            VOICE_PHONE_NUMBER_CA=${{ secrets.VOICE_PHONE_NUMBER_CA }}
-            TWILIO_TWIML_APP_SID=${{ secrets.TWILIO_TWIML_APP_SID }}
-            PUBLIC_BASE_URL=https://api.stemfra.com
-            N8N_LEADGEN_COLD_URL=https://n8n.srv1555257.hstgr.cloud/webhook/leadgen-cold
-            N8N_WEBHOOK_SECRET=${{ secrets.N8N_WEBHOOK_SECRET }}
-            STACY_MODEL=gpt-6-luna
-            FRONTDESK_MODEL=gpt-6-luna
-            CONCIERGE_MODEL=gpt-6-luna
-            OPENAI_API_KEY=${{ secrets.OPENAI_API_KEY }}
-            ELEVENLABS_API_KEY=${{ secrets.ELEVENLABS_API_KEY }}
-            VOICE_MODEL=gpt-6-luna
-            VOICE_PHONE_NUMBER=+16672205540
-            LEADGEN_MODEL=gpt-6-luna
-            APIFY_TOKEN=${{ secrets.APIFY_TOKEN }}
-            GOOGLE_SA_CLIENT_EMAIL=${{ secrets.GOOGLE_SA_CLIENT_EMAIL }}
-            GOOGLE_SA_PRIVATE_KEY=${{ secrets.GOOGLE_SA_PRIVATE_KEY }}
-            MARK_EMAIL=mark@stemfra.com
-            STEMFRA_MAILING_ADDRESS=${{ secrets.STEMFRA_MAILING_ADDRESS }}
-            BRANDFETCH_API_KEY=${{ secrets.BRANDFETCH_API_KEY }}
-            CLOUDINARY_CLOUD_NAME=${{ secrets.CLOUDINARY_CLOUD_NAME }}
-            CLOUDINARY_API_KEY=${{ secrets.CLOUDINARY_API_KEY }}
-            CLOUDINARY_API_SECRET=${{ secrets.CLOUDINARY_API_SECRET }}
-            UNSPLASH_ACCESS_KEY=${{ secrets.UNSPLASH_ACCESS_KEY }}
-            MOCKUP_RENDER_URL=https://crm.stemfra.com
-            RECON_ENABLED=true
-            LEADGEN_API_URL=https://leads-api.stemfra.com
-            LEADGEN_OPS_SECRET=${{ secrets.LEADGEN_OPS_SECRET }}
-            EXPENSE_MB2_USER=peter.space.io@gmail.com
-            EXPENSE_MB2_PASS=${{ secrets.EXPENSE_MB2_PASS }}
-            CLOUDFLARE_ACCOUNT_ID=${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-            CLOUDFLARE_ZONE_ID=${{ secrets.CLOUDFLARE_ZONE_ID }}
-            TENANT_WILDCARD_ROUTING=true
-            TENANT_CUSTOM_HOSTNAMES=true
-            CLOUDFLARE_API_TOKEN=${{ secrets.CLOUDFLARE_API_TOKEN }}
-            AIRWALLEX_CLIENT_ID=${{ secrets.AIRWALLEX_CLIENT_ID }}
-            AIRWALLEX_API_KEY=${{ secrets.AIRWALLEX_API_KEY }}
-            AIRWALLEX_WEBHOOK_SECRET=${{ secrets.AIRWALLEX_WEBHOOK_SECRET }}
-            GITHUB_REPO_OWNER=peterspace
-            GITHUB_REPO_OWNER_ID_CLOUDFLARE=98526111
-            GITHUB_REPO_NAME_CLOUDFLARE=stemfra-platform
-            GITHUB_REPO_ID_CLOUDFLARE=1275389305
-            GITHUB_BRANCH=main
-            STRIPE_SECRET_KEY=${{ secrets.STRIPE_SECRET_KEY }}
-            STRIPE_PUBLISHABLE_KEY=${{ secrets.STRIPE_PUBLISHABLE_KEY }}
-            STRIPE_WEBHOOK_SECRET=${{ secrets.STRIPE_WEBHOOK_SECRET }}
-            # P14 pay-at-venue: tenant online card payments suspended platform-wide.
-            # Absent would already default OFF; set explicitly so this block stays the
-            # single source of truth. Flip to true (per-site payments_enabled re-enabled)
-            # only when online payments return.
-            ONLINE_PAYMENTS_ENABLED=false
-            # In-band fees zeroed (COMMISSION_MODEL §2b: commission via monthly invoice,
-            # never a per-charge fee). Kept at 0 in prod too so re-awakening a dormant
-            # Connect path cannot double-charge (the code default is also 0).
-            STRIPE_APPLICATION_FEE_BPS=0
-            STRIPE_PROCESSING_PCT_BPS=290
-            STRIPE_PROCESSING_FIXED_CENTS=30
-            STRIPE_SUBSCRIPTION_APP_FEE_PCT=0
-            PAYMENT_CREDENTIALS_KEK=${{ secrets.PAYMENT_CREDENTIALS_KEK }}
-            COMMISSION_SCHEDULER_ENABLED=true
-            # Public pk. token served to the template apps via /api/public-config.
-            # GitHub push protection cannot tell a public pk. token from a secret
-            # one, so the value lives in a repo Actions secret like every other
-            # credential (value: same token as unekride-customer-mobile/.env).
-            MAPBOX_PUBLIC_TOKEN=${{ secrets.MAPBOX_PUBLIC_TOKEN }}
-            CMS_URL=https://cms.stemfra.com
-            PLATFORM_BILLING_RETURN_URL=https://cms.stemfra.com
-            DOMAIN_REGISTRAR=porkbun
-            PORKBUN_API_KEY=${{ secrets.PORKBUN_API_KEY }}
-            PORKBUN_SECRET_API_KEY=${{ secrets.PORKBUN_SECRET_API_KEY }}
-            STEMFRA_ADMIN_SECRET=${{ secrets.STEMFRA_ADMIN_SECRET }}
+            NODE_ENV=${{ env.NODE_ENV }}
+            RELEASE_REVISION=${{ env.RELEASE_REVISION }}
+            WEBSITES_ORIGIN=${{ env.WEBSITES_ORIGIN }}
+            WHOP_PLAN_MANAGED_WEBSITE_BASIC=${{ env.WHOP_PLAN_MANAGED_WEBSITE_BASIC }}
+            WHOP_PLAN_MANAGED_WEBSITE_STANDARD=${{ env.WHOP_PLAN_MANAGED_WEBSITE_STANDARD }}
+            WHOP_PLAN_MANAGED_WEBSITE_BUSINESS=${{ env.WHOP_PLAN_MANAGED_WEBSITE_BUSINESS }}
+            WEBSITE_BASIC_SEED_SITE_IDS=${{ env.WEBSITE_BASIC_SEED_SITE_IDS }}
+            WHOP_ENABLED=${{ env.WHOP_ENABLED }}
+            MANAGED_WEBSITE_PURCHASE_ENABLED=${{ env.MANAGED_WEBSITE_PURCHASE_ENABLED }}
+            WHOP_SANDBOX=${{ env.WHOP_SANDBOX }}
+            WHOP_TENANT_PAYMENTS_ENABLED=${{ env.WHOP_TENANT_PAYMENTS_ENABLED }}
+            WHOP_TENANT_CHECKOUT_ENABLED=${{ env.WHOP_TENANT_CHECKOUT_ENABLED }}
+            WHOP_TENANT_SANDBOX=${{ env.WHOP_TENANT_SANDBOX }}
+            WHOP_TENANT_API_KEY=${{ env.WHOP_TENANT_API_KEY }}
+            WHOP_TENANT_ACCOUNT_ID=${{ env.WHOP_TENANT_ACCOUNT_ID }}
+            WHOP_TENANT_CMS_ORIGIN=${{ env.WHOP_TENANT_CMS_ORIGIN }}
+            WHOP_TENANT_RETURN_ORIGINS=${{ env.WHOP_TENANT_RETURN_ORIGINS }}
+            WHOP_TENANT_SITE_DOMAIN=${{ env.WHOP_TENANT_SITE_DOMAIN }}
+            WHOP_TENANT_PREVIEW_SITE_IDS=${{ env.WHOP_TENANT_PREVIEW_SITE_IDS }}
+            WHOP_TENANT_WEBHOOK_SECRET=${{ env.WHOP_TENANT_WEBHOOK_SECRET }}
+            WHOP_TENANT_REFUND_QUEUE_ENABLED=${{ env.WHOP_TENANT_REFUND_QUEUE_ENABLED }}
+            WHOP_TENANT_RECONCILER_ENABLED=${{ env.WHOP_TENANT_RECONCILER_ENABLED }}
+            CUSTOMER_BOOKING_MANAGEMENT_ENABLED=${{ env.CUSTOMER_BOOKING_MANAGEMENT_ENABLED }}
+            CUSTOMER_AUTO_REFUNDS_ENABLED=${{ env.CUSTOMER_AUTO_REFUNDS_ENABLED }}
+            BOOKING_MANAGE_TOKEN_SECRET=${{ env.BOOKING_MANAGE_TOKEN_SECRET }}
+            BOOKING_MANAGE_PUBLIC_ORIGIN=${{ env.BOOKING_MANAGE_PUBLIC_ORIGIN }}
+            WHOP_PLAN_MANAGED_WEBSITE_PRIVATE_TEST=${{ env.WHOP_PLAN_MANAGED_WEBSITE_PRIVATE_TEST }}
+            WHOP_PRIVATE_TEST_TOKEN=${{ env.WHOP_PRIVATE_TEST_TOKEN }}
+            WHOP_ACCOUNT_ID=${{ env.WHOP_ACCOUNT_ID }}
+            WHOP_API_KEY=${{ env.WHOP_API_KEY }}
+            WHOP_WEBHOOK_SECRET=${{ env.WHOP_WEBHOOK_SECRET }}
+            WHOP_RECEIPT_EMAIL_ENABLED=${{ env.WHOP_RECEIPT_EMAIL_ENABLED }}
+            WHOP_PLAN_MANAGED_WEBSITE=${{ env.WHOP_PLAN_MANAGED_WEBSITE }}
+            WHOP_PLAN_MANAGED_WEBSITE_CAD=${{ env.WHOP_PLAN_MANAGED_WEBSITE_CAD }}
+            WHOP_PLAN_MANAGED_WEBSITE_GBP=${{ env.WHOP_PLAN_MANAGED_WEBSITE_GBP }}
+            WHOP_PLAN_MANAGED_WEBSITE_KES=${{ env.WHOP_PLAN_MANAGED_WEBSITE_KES }}
+            WHOP_WEBHOOK_QUEUE_ENABLED=${{ env.WHOP_WEBHOOK_QUEUE_ENABLED }}
+            WHOP_SAVED_CARD_ENABLED=${{ env.WHOP_SAVED_CARD_ENABLED }}
+            WHOP_CARD_SETUP_ENABLED=${{ env.WHOP_CARD_SETUP_ENABLED }}
+            WEBSITE_DOMAIN_ATTACHMENT_ENABLED=${{ env.WEBSITE_DOMAIN_ATTACHMENT_ENABLED }}
+            WHOP_WEBSITE_PLAN_CHANGES_ENABLED=${{ env.WHOP_WEBSITE_PLAN_CHANGES_ENABLED }}
+            WHOP_WEBSITE_PLAN_CHANGES_PRODUCTION=${{ env.WHOP_WEBSITE_PLAN_CHANGES_PRODUCTION }}
+            WHOP_ACCESS_LIFECYCLE_ENABLED=${{ env.WHOP_ACCESS_LIFECYCLE_ENABLED }}
+            WHOP_ACCESS_EMAILS_ENABLED=${{ env.WHOP_ACCESS_EMAILS_ENABLED }}
+            WHOP_RENEWAL_REMINDERS_ENABLED=${{ env.WHOP_RENEWAL_REMINDERS_ENABLED }}
+            WHOP_PLAN_LAUNCH_STARTER=${{ env.WHOP_PLAN_LAUNCH_STARTER }}
+            WHOP_PLAN_LAUNCH_GROWTH=${{ env.WHOP_PLAN_LAUNCH_GROWTH }}
+            WHOP_PLAN_LAUNCH_BUSINESS=${{ env.WHOP_PLAN_LAUNCH_BUSINESS }}
+            WHOP_RETURN_ORIGIN=${{ env.WHOP_RETURN_ORIGIN }}
+            WHOP_WEBSITE_CUSTOM_PRODUCTION=${{ env.WHOP_WEBSITE_CUSTOM_PRODUCTION }}
+            WHOP_CMS_CARD_CHECKOUT_PRODUCTION=${{ env.WHOP_CMS_CARD_CHECKOUT_PRODUCTION }}
+            PORT=${{ env.PORT }}
+            API_HOST=${{ env.API_HOST }}
+            CLIENT_URL=${{ env.CLIENT_URL }}
+            CLIENT_ALTERNATE_URL=${{ env.CLIENT_ALTERNATE_URL }}
+            CORS_ALLOWED_ORIGINS=${{ env.CORS_ALLOWED_ORIGINS }}
+            SUPABASE_URL=${{ env.SUPABASE_URL }}
+            SUPABASE_SECRET_KEY=${{ env.SUPABASE_SECRET_KEY }}
+            GMAIL_USER=${{ env.GMAIL_USER }}
+            GMAIL_APP_PASSWORD=${{ env.GMAIL_APP_PASSWORD }}
+            NOTIFY_EMAIL=${{ env.NOTIFY_EMAIL }}
+            LOGO_URL=${{ env.LOGO_URL }}
+            EMAIL_PROVIDER=${{ env.EMAIL_PROVIDER }}
+            RESEND_API_KEY=${{ env.RESEND_API_KEY }}
+            RESEND_FROM_DOMAIN=${{ env.RESEND_FROM_DOMAIN }}
+            RESEND_FROM_ADDRESS=${{ env.RESEND_FROM_ADDRESS }}
+            INBOUND_REPLY_DOMAIN=${{ env.INBOUND_REPLY_DOMAIN }}
+            RESEND_INBOUND_SECRET=${{ env.RESEND_INBOUND_SECRET }}
+            TWILIO_ACCOUNT_SID=${{ env.TWILIO_ACCOUNT_SID }}
+            TWILIO_AUTH_TOKEN=${{ env.TWILIO_AUTH_TOKEN }}
+            TWILIO_API_KEY_SID=${{ env.TWILIO_API_KEY_SID }}
+            TWILIO_API_KEY_SECRET=${{ env.TWILIO_API_KEY_SECRET }}
+            TWILIO_PHONE_NUMBER=${{ env.TWILIO_PHONE_NUMBER }}
+            TWILIO_PHONE_NUMBER_GB=${{ env.TWILIO_PHONE_NUMBER_GB }}
+            TWILIO_PHONE_NUMBER_CA=${{ env.TWILIO_PHONE_NUMBER_CA }}
+            VOICE_PHONE_NUMBER_GB=${{ env.VOICE_PHONE_NUMBER_GB }}
+            VOICE_PHONE_NUMBER_CA=${{ env.VOICE_PHONE_NUMBER_CA }}
+            TWILIO_TWIML_APP_SID=${{ env.TWILIO_TWIML_APP_SID }}
+            PUBLIC_BASE_URL=${{ env.PUBLIC_BASE_URL }}
+            MARKETING_URL=${{ env.MARKETING_URL }}
+            N8N_LEADGEN_COLD_URL=${{ env.N8N_LEADGEN_COLD_URL }}
+            N8N_WEBHOOK_SECRET=${{ env.N8N_WEBHOOK_SECRET }}
+            STACY_MODEL=${{ env.STACY_MODEL }}
+            FRONTDESK_MODEL=${{ env.FRONTDESK_MODEL }}
+            CONCIERGE_MODEL=${{ env.CONCIERGE_MODEL }}
+            OPENAI_API_KEY=${{ env.OPENAI_API_KEY }}
+            ELEVENLABS_API_KEY=${{ env.ELEVENLABS_API_KEY }}
+            VOICE_MODEL=${{ env.VOICE_MODEL }}
+            VOICE_PHONE_NUMBER=${{ env.VOICE_PHONE_NUMBER }}
+            LEADGEN_MODEL=${{ env.LEADGEN_MODEL }}
+            APIFY_TOKEN=${{ env.APIFY_TOKEN }}
+            GOOGLE_SA_CLIENT_EMAIL=${{ env.GOOGLE_SA_CLIENT_EMAIL }}
+            GOOGLE_SA_PRIVATE_KEY=${{ env.GOOGLE_SA_PRIVATE_KEY }}
+            MARK_EMAIL=${{ env.MARK_EMAIL }}
+            STEMFRA_MAILING_ADDRESS=${{ env.STEMFRA_MAILING_ADDRESS }}
+            BRANDFETCH_API_KEY=${{ env.BRANDFETCH_API_KEY }}
+            CLOUDINARY_CLOUD_NAME=${{ env.CLOUDINARY_CLOUD_NAME }}
+            CLOUDINARY_API_KEY=${{ env.CLOUDINARY_API_KEY }}
+            CLOUDINARY_API_SECRET=${{ env.CLOUDINARY_API_SECRET }}
+            UNSPLASH_ACCESS_KEY=${{ env.UNSPLASH_ACCESS_KEY }}
+            MOCKUP_RENDER_URL=${{ env.MOCKUP_RENDER_URL }}
+            RECON_ENABLED=${{ env.RECON_ENABLED }}
+            STAFF_TRANSFER_PHONE=${{ env.STAFF_TRANSFER_PHONE }}
+            SETUP_CALL_HOST_EMAIL=${{ env.SETUP_CALL_HOST_EMAIL }}
+            SETUP_CALL_ATTENDEES=${{ env.SETUP_CALL_ATTENDEES }}
+            SETUP_CALL_BUSY_EMAILS=${{ env.SETUP_CALL_BUSY_EMAILS }}
+            LEADGEN_API_URL=${{ env.LEADGEN_API_URL }}
+            LEADGEN_OPS_SECRET=${{ env.LEADGEN_OPS_SECRET }}
+            EXPENSE_MB2_USER=${{ env.EXPENSE_MB2_USER }}
+            EXPENSE_MB2_PASS=${{ env.EXPENSE_MB2_PASS }}
+            CLOUDFLARE_ACCOUNT_ID=${{ env.CLOUDFLARE_ACCOUNT_ID }}
+            CLOUDFLARE_ZONE_ID=${{ env.CLOUDFLARE_ZONE_ID }}
+            TENANT_WILDCARD_ROUTING=${{ env.TENANT_WILDCARD_ROUTING }}
+            TENANT_CUSTOM_HOSTNAMES=${{ env.TENANT_CUSTOM_HOSTNAMES }}
+            CLOUDFLARE_API_TOKEN=${{ env.CLOUDFLARE_API_TOKEN }}
+            AIRWALLEX_CLIENT_ID=${{ env.AIRWALLEX_CLIENT_ID }}
+            AIRWALLEX_API_KEY=${{ env.AIRWALLEX_API_KEY }}
+            AIRWALLEX_WEBHOOK_SECRET=${{ env.AIRWALLEX_WEBHOOK_SECRET }}
+            GITHUB_REPO_OWNER=${{ env.GITHUB_REPO_OWNER }}
+            GITHUB_REPO_OWNER_ID_CLOUDFLARE=${{ env.GITHUB_REPO_OWNER_ID_CLOUDFLARE }}
+            GITHUB_REPO_NAME_CLOUDFLARE=${{ env.GITHUB_REPO_NAME_CLOUDFLARE }}
+            GITHUB_REPO_ID_CLOUDFLARE=${{ env.GITHUB_REPO_ID_CLOUDFLARE }}
+            GITHUB_BRANCH=${{ env.GITHUB_BRANCH }}
+            STRIPE_SECRET_KEY=${{ env.STRIPE_SECRET_KEY }}
+            STRIPE_PUBLISHABLE_KEY=${{ env.STRIPE_PUBLISHABLE_KEY }}
+            STRIPE_WEBHOOK_SECRET=${{ env.STRIPE_WEBHOOK_SECRET }}
+            ONLINE_PAYMENTS_ENABLED=${{ env.ONLINE_PAYMENTS_ENABLED }}
+            STRIPE_APPLICATION_FEE_BPS=${{ env.STRIPE_APPLICATION_FEE_BPS }}
+            STRIPE_PROCESSING_PCT_BPS=${{ env.STRIPE_PROCESSING_PCT_BPS }}
+            STRIPE_PROCESSING_FIXED_CENTS=${{ env.STRIPE_PROCESSING_FIXED_CENTS }}
+            STRIPE_SUBSCRIPTION_APP_FEE_PCT=${{ env.STRIPE_SUBSCRIPTION_APP_FEE_PCT }}
+            PAYMENT_CREDENTIALS_KEK=${{ env.PAYMENT_CREDENTIALS_KEK }}
+            COMMISSION_SCHEDULER_ENABLED=${{ env.COMMISSION_SCHEDULER_ENABLED }}
+            MAPBOX_PUBLIC_TOKEN=${{ env.MAPBOX_PUBLIC_TOKEN }}
+            CMS_URL=${{ env.CMS_URL }}
+            PLATFORM_BILLING_RETURN_URL=${{ env.PLATFORM_BILLING_RETURN_URL }}
+            DOMAIN_REGISTRAR=${{ env.DOMAIN_REGISTRAR }}
+            PORKBUN_API_KEY=${{ env.PORKBUN_API_KEY }}
+            PORKBUN_SECRET_API_KEY=${{ env.PORKBUN_SECRET_API_KEY }}
+            STEMFRA_ADMIN_SECRET=${{ env.STEMFRA_ADMIN_SECRET }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify deployed revision and running source
+        run: |
+          export EXPECTED_SOURCE_DIGEST="$(node scripts/release/source-digest.cjs)"
+          node scripts/release/verify.cjs https://api.stemfra.com/health

@@ -7,13 +7,11 @@ const { requireStaffAuth } = require('../../middleware/staffAuth');
 
 const router = express.Router();
 
-const LEADGEN_API_URL = process.env.LEADGEN_API_URL
-  || (process.env.NODE_ENV === 'production' ? 'https://leads-api.stemfra.com' : 'http://localhost:4290');
-
 router.get('/', requireStaffAuth, async (req, res) => {
   const secret = process.env.LEADGEN_OPS_SECRET;
   if (!secret) return res.status(503).json({ error: 'LEADGEN_OPS_SECRET not configured on this server.' });
   try {
+    const LEADGEN_API_URL = require('../../lib/checkoutOrigins').configuredOrigin('LEADGEN_API_URL');
     const r = await fetch(`${LEADGEN_API_URL}/api/ops/monitor`, {
       headers: { 'x-ops-secret': secret },
       signal: AbortSignal.timeout(15000),

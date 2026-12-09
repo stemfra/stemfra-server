@@ -192,7 +192,7 @@ async function textClaimLinkForLead(session) {
     if (!to) return 'Action failed: the phone number on file does not look valid for texting. Offer to take their email instead.';
     await twilioClient.messages.create({
       from: markLineForNumber(to), to, // Mark texts from the number that just called (P31)
-      body: `Hi${smsFirstName ? ` ${smsFirstName}` : ''}, here is the link to your website:\nhttps://stemfra.com/claim/${lead.claim_token}\nEnjoy! Mark at Stemfra. Reply STOP to opt out.`,
+      body: `Hi${smsFirstName ? ` ${smsFirstName}` : ''}, here is the link to your website:\n${require('../lib/claimTokens').claimUrl(lead.claim_token)}\nEnjoy! Mark at Stemfra. Reply STOP to opt out.`,
     });
     await supabase.from('leads').update({ last_activity_at: new Date().toISOString() }).eq('id', lead.id);
     supabase.from('marketing_events').insert({ lead_id: lead.id, event: 'claim_link_texted', metadata: { via: 'mark_call' } }).then(() => {}, () => {});

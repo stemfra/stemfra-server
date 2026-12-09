@@ -1,12 +1,14 @@
 {
   "name": "stemfra-server",
   "version": "1.0.0",
-  "description": "STEMfra backend — contact API, insights API, email notifications, Supabase",
+  "description": "STEMfra backend \u2014 contact API, insights API, email notifications, Supabase",
   "main": "index.js",
   "scripts": {
     "start": "node index.js",
     "dev": "nodemon index.js",
-    "seed": "node utils/seed.js"
+    "seed": "node utils/seed.js",
+    "test:release": "node scripts/release/test.cjs",
+    "test:release:postgres": "node scripts/release/postgres.cjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.105.3",

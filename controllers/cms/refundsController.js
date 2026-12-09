@@ -33,10 +33,40 @@ async function refund(req, res) {
 
     if (bookingId) {
       const { data: b } = await supabase
-        .from('site_bookings').select('id, site_id, stripe_payment_intent_id, payment_status').eq('id', bookingId).single();
+        .from('site_bookings').select('id, site_id, stripe_payment_intent_id, payment_status, status').eq('id', bookingId).single();
       if (!b) return res.status(404).json({ success: false, message: 'Booking not found.' });
       if (b.payment_status !== 'paid') return res.status(400).json({ success: false, message: 'Booking is not paid.' });
       siteId = b.site_id; piId = b.stripe_payment_intent_id; bookingRowId = b.id;
+      // Preserve the existing booking refund UI and its full/partial decision.
+      // Resolve connected Whop payments before the legacy Stripe-only branch.
+      const tenantConfig=require('../../lib/tenantPayments/config').config();
+      if(tenantConfig){
+        const tenantRefunds=require('../../lib/tenantPayments/refunds').createTenantRefunds({db:supabase,cfg:tenantConfig});
+        const order=await tenantRefunds.load(b.id);
+        if(order){
+          let selectedAmount=amountCents,targetCents;
+          if(req.body.refundChoice){
+            const target=require('../../lib/tenantPayments/refundChoice').refundChoiceTarget({choice:req.body.refundChoice,totalCents:order.quote.totalCents,policy:order.quote.refundPolicy,amountCents,noShow:b.status==='no_show'});
+            if(target!==null)targetCents=target;
+          }
+          if(!await verifySiteOwnership(req.cmsUser.id,b.site_id))return res.status(403).json({success:false,message:'Not your site.'});
+          if(tenantConfig.refundQueueEnabled){
+            const s=await supabase.from('sites').select('owner_contact_id').eq('id',b.site_id).single();
+            const c=await supabase.from('contacts').select('auth_user_id').eq('id',s.data?.owner_contact_id).single();
+            if(c.data?.auth_user_id!==req.cmsUser.id)return res.status(403).json({success:false,message:'Only the account owner can approve queued refunds.'});
+            const queued=await require('../../lib/tenantPayments/refundQueue').createRefundQueue({db:supabase,cfg:tenantConfig}).approve(order,selectedAmount,req.cmsUser.id,req.body.requestId,targetCents);
+            return res.json(queued);
+          }
+          if(targetCents!==undefined){
+            const financial=await tenantRefunds.read(order);
+            selectedAmount=targetCents-financial.refundedCents;
+            if(selectedAmount<=0)return res.json({success:true,settled:true,amount:0});
+          }
+          const result=await tenantRefunds.refund(order,selectedAmount,req.body.requestId);
+          await logSiteActivity({siteId:b.site_id,actorName:req.cmsUser.email,action:'payment_refunded',entityType:'site_booking',entityId:b.id,details:{amount_cents:result.amount,kind:'booking',provider:'whop'}});
+          return res.json(result);
+        }
+      }
     } else if (subscriptionId) {
       if (!stripe) return res.status(503).json({ success: false, message: 'Stripe not configured.' });
       const { data: ss } = await supabase
@@ -49,6 +79,7 @@ async function refund(req, res) {
       return res.status(400).json({ success: false, message: 'Provide bookingId or subscriptionId.' });
     }
 
+    if(req.body.refundChoice&&req.body.refundChoice!=='full'&&req.body.refundChoice!=='custom')return res.status(409).json({success:false,message:'This historical payment needs a custom refund amount.'});
     if (!piId) return res.status(400).json({ success: false, message: 'No payment found to refund.' });
     const site = await verifySiteOwnership(req.cmsUser.id, siteId);
     if (!site) return res.status(403).json({ success: false, message: 'Not your site.' });
@@ -100,7 +131,7 @@ async function refund(req, res) {
     res.json({ success: true, refundId: refundObj.id, amount: refundObj.amount, status: refundObj.status });
   } catch (err) {
     console.error('[refunds.refund]', err.message);
-    res.status(500).json({ success: false, message: err.message || 'Could not refund.' });
+    res.status(err.status || 500).json({ success: false, message: err.status ? err.message : 'Could not refund. Check the existing payment before trying again.' });
   }
 }
 

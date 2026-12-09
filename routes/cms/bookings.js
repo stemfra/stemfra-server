@@ -1,10 +1,7 @@
 // CMS booking notifications (N1) — /api/cms/bookings
 //
-// The CMS mutates bookings CLIENT-SIDE via Supabase (status changes in
-// BookingDetailModal, reschedules via useRescheduleBooking). This endpoint is
-// the email tail those mutations call AFTER they succeed, so the customer
-// hears about owner-made cancellations/reschedules. Best-effort by design —
-// the mutation already committed; a failed email must not un-commit it.
+// Reschedules and staff changes use the shared server scheduling engine.
+// Other status changes retain their existing notification tail.
 const express = require('express');
 const supabase = require('../../config/supabase');
 const { requireCmsAuth, verifySiteOwnership } = require('../../middleware/cmsAuth');
@@ -14,6 +11,19 @@ const { adjustBooking } = require('../../controllers/cms/bookingsController');
 
 const router = express.Router();
 router.use(requireCmsAuth);
+
+// Shared customer/admin scheduling rules; no direct browser write for moves/swaps.
+router.post('/reschedule',async(req,res)=>{try{
+ const {siteId,bookingId,newStartsAt,newTeamMemberId,oldStartsAt,reason}=req.body||{};
+ if(!await verifySiteOwnership(req.cmsUser.id,siteId))return res.status(403).json({error:'Not your site.'});
+ const engine=require('../../lib/bookingReschedule').createBookingReschedule({db:supabase,bookings:require('../../controllers/bookingController')});
+ const b=await engine.load(bookingId,siteId),result=await engine.save(b,{startsAt:newStartsAt,teamMemberId:newTeamMemberId,expectedStartsAt:oldStartsAt},{admin:true});
+ if(result.changed){
+  await require('../../lib/activity').logSiteActivity({siteId,actorName:req.cmsUser.email,action:result.booking.starts_at===b.starts_at?'staff_reassigned':'rescheduled',entityType:'site_booking',entityId:b.id,details:{old_starts_at:b.starts_at,new_starts_at:result.booking.starts_at,new_team_member_id:result.booking.team_member_id,reason:typeof reason==='string'?reason.slice(0,1000):null}}).catch(()=>{});
+  sendRescheduleEmails(b.id,{oldStartsAtISO:b.starts_at}).catch(()=>{});
+ }
+ res.json({booking:result.booking});
+ }catch(e){res.status(e.status||503).json({error:e.status?e.message:'Could not reschedule safely. Please reload and try again.'});}});
 
 // PATCH /api/cms/bookings/:bookingId/adjust — change delivered service/price/duration (task 60).
 router.patch('/:bookingId/adjust', adjustBooking);

@@ -31,7 +31,7 @@ const SLOT_GRID_MINUTES = 15;
 // Returns { ok, code?, message?, slots, duration, reason?, zone }. Shared by the
 // public GET handler (allowedStatuses=['live']) and the Front Desk chat booking
 // tool (allowedStatuses=['live','previewing'] so it's testable on preview sites).
-const computeAvailability = async ({ siteId, teamMemberId, serviceId, date, allowedStatuses = ['live'] }) => {
+const computeAvailability = async ({ siteId, teamMemberId, serviceId, date, allowedStatuses = ['live'],excludeBookingId=null,durationOverride=null }) => {
   if (!siteId || !teamMemberId || !serviceId || !date) {
     return { ok: false, code: 400, message: 'Missing required parameters.' };
   }
@@ -49,7 +49,7 @@ const computeAvailability = async ({ siteId, teamMemberId, serviceId, date, allo
   const { data: service, error: svcErr } = await supabase
     .from('site_services').select('id, duration_minutes').eq('id', serviceId).eq('site_id', siteId).single();
   if (svcErr || !service) return { ok: false, code: 404, message: 'Service not found.' };
-  const duration = service.duration_minutes || 30;
+  const duration = durationOverride || service.duration_minutes || 30;
 
   // The target date in the site's zone
   const day = DateTime.fromISO(date, { zone });
@@ -60,10 +60,11 @@ const computeAvailability = async ({ siteId, teamMemberId, serviceId, date, allo
   const endOfDayNext = startOfDay.plus({ days: 1 });
 
   // Availability rules for this barber
-  const { data: rules } = await supabase
+  const { data: rules,error:rulesError } = await supabase
     .from('site_availability_rules').select('*')
     .eq('team_member_id', teamMemberId).eq('site_id', siteId).eq('is_active', true);
 
+  if(rulesError)return {ok:false,code:503,message:'Could not check available times.'};
   // Is the barber off this whole day? (time_off / date_override covering the date)
   const isOff = (rules || []).some(r => {
     if (r.rule_type !== 'time_off' && r.rule_type !== 'date_override') return false;
@@ -90,14 +91,17 @@ const computeAvailability = async ({ siteId, teamMemberId, serviceId, date, allo
   if (windows.length === 0) return { ok: true, slots: [], reason: 'closed', duration, zone };
 
   // Existing bookings for this barber on this day (overlap check)
-  const { data: bookings } = await supabase
-    .from('site_bookings').select('starts_at, ends_at, status')
+  const { data: bookings,error:bookingsError } = await supabase
+    .from('site_bookings').select('id, starts_at, ends_at, status')
     .eq('team_member_id', teamMemberId).eq('site_id', siteId)
     .neq('status', 'canceled')
-    .gte('starts_at', startOfDay.toUTC().toISO())
+    .gt('ends_at', startOfDay.toUTC().toISO())
     .lt('starts_at', endOfDayNext.toUTC().toISO());
 
-  const busy = (bookings || []).map(b => ({
+  if(bookingsError)return {ok:false,code:503,message:'Could not check available times.'};
+  const classes=await supabase.from('site_class_sessions').select('starts_at,ends_at').eq('site_id',siteId).eq('team_member_id',teamMemberId).neq('status','canceled').lt('starts_at',endOfDayNext.toUTC().toISO()).gt('ends_at',startOfDay.toUTC().toISO());
+  if(classes.error)return {ok:false,code:503,message:'Could not check scheduled classes.'};
+  const busy = [...(bookings || []),...(classes.data||[])].filter(b=>b.id!==excludeBookingId).map(b => ({
     start: DateTime.fromISO(b.starts_at, { zone }),
     end:   DateTime.fromISO(b.ends_at, { zone }),
   }));
@@ -202,6 +206,7 @@ const sendBookingConfirmationEmails = async ({ siteId, bookingId, service, start
       // GMT+9", not a bare ET time they would misremember. Tenant bookings
       // pass no zone and keep the plain site-local labels.
       const local = customerTimeZone ? startsAt.setZone(customerTimeZone) : startsAt;
+      const manageUrl=await require('../lib/bookingManagementToken').bookingManagementLink(supabase,bookingId,bits.businessUrl);
       const dateLabel = local.toFormat('cccc, LLLL d');
       const timeLabel = customerTimeZone ? local.toFormat('h:mm a ZZZZ') : local.toFormat('h:mm a');
       // Add-to-calendar file (lib/ics.js). Video calls (support site) carry
@@ -220,14 +225,15 @@ const sendBookingConfirmationEmails = async ({ siteId, bookingId, service, start
             endIso: startsAt.plus({ minutes: service.duration_minutes || 30 }).toUTC().toISO(),
           })]
         : undefined;
-      await sendMail({
+      const sent = await sendMail({
         fromName: emailFromName,
         replyTo: bits.businessEmail || undefined,
         to: customerEmail,
         attachments,
         subject: 'Your appointment is confirmed',
-        text: `Your appointment is confirmed for ${dateLabel} at ${timeLabel}.${meetLink ? `\n\nJoin with Google Meet: ${meetLink}` : ''}\n\nWe look forward to seeing you.`,
+        text: `Your appointment is confirmed for ${dateLabel} at ${timeLabel}.${meetLink ? `\n\nJoin with Google Meet: ${meetLink}` : ''}\n\nWe look forward to seeing you.${manageUrl?`\n\nCancel or reschedule: ${manageUrl}`:''}`,
         html: emails.bookingConfirmation({
+          manageUrl,
           businessName: emailFromName,
           businessLogoUrl: bits.logoUrl, businessAccent: bits.accent, businessFont: bits.font, businessPhotoUrl: bits.photoUrl,
           overrideHeading: bits.overrides?.headings?.booking_confirmation?.heading,
@@ -242,6 +248,7 @@ const sendBookingConfirmationEmails = async ({ siteId, bookingId, service, start
           meetLink,
         }),
       });
+      if (!sent) throw new Error('Confirmation email was not sent.');
       await supabase.from('site_bookings').update({ confirmation_sent_at: new Date().toISOString() }).eq('id', bookingId);
     }
   } catch (emailErr) {
@@ -268,7 +275,7 @@ const sendBookingConfirmationEmails = async ({ siteId, bookingId, service, start
 // amountCents, currency, serviceName, startsAtIso }.
 const placeBooking = async ({
   siteId, teamMemberId, serviceId, date, time, customer, notes, paymentIntentId,
-  pending = false, collectInPerson = false, allowedStatuses = ['live'], emailFromName = null,
+  pending = false, collectInPerson = false, allowedStatuses = ['live'], emailFromName = null, checkoutExpiresAt = null,
   customerTimeZone,
   source = 'web', // P36: who created it (web | chat | voice); owner_* only from the CMS
 }) => {
@@ -337,6 +344,7 @@ const placeBooking = async ({
         payment_status: 'pending',
         customer_notes: notes?.trim() || null,
         confirmation_sent_at: null,
+        checkout_expires_at: checkoutExpiresAt,
         source,
       }]).select().single();
     if (heldErr) return { ok: false, code: 500, message: heldErr.message };
@@ -464,7 +472,7 @@ const finalizeBookingPayment = async ({ bookingId, amountCents = null, paymentIn
     return { ok: false, code: 409, message: 'This booking is no longer pending payment.' };
   }
 
-  const { error: updErr } = await supabase.from('site_bookings')
+  const { data: transitioned, error: updErr } = await supabase.from('site_bookings')
     .update({
       status: 'confirmed',
       payment_status: 'paid',
@@ -473,8 +481,12 @@ const finalizeBookingPayment = async ({ bookingId, amountCents = null, paymentIn
       // find the charge to reverse via getStripeForSite.
       ...(paymentIntentId ? { stripe_payment_intent_id: paymentIntentId } : {}),
     })
-    .eq('id', bookingId).eq('status', 'pending_payment'); // guard: only flip if still pending (race-safe)
+    .eq('id', bookingId).eq('status', 'pending_payment').select('id').maybeSingle();
   if (updErr) return { ok: false, code: 500, message: updErr.message };
+  if (!transitioned) {
+    const fresh=await supabase.from('site_bookings').select('status,payment_status').eq('id',bookingId).maybeSingle();
+    return fresh.data?.status==='confirmed' && fresh.data?.payment_status==='paid' ? {ok:true,code:200,idempotent:true,booking:label} : {ok:false,code:409,message:'This appointment is no longer held.'};
+  }
 
   const { data: service } = await supabase.from('site_services').select('name, duration_minutes').eq('id', b.service_id).maybeSingle();
   const { data: customer } = await supabase.from('site_customers').select('email, first_name').eq('id', b.customer_id).maybeSingle();
@@ -518,14 +530,14 @@ const getMonthAvailability = async (req, res) => {
   }
   try {
     const { data: site } = await supabase.from('sites').select('id, status, time_zone').eq('id', siteId).single();
-    if (!site || site.status !== 'live') return res.status(404).json({ success: false, message: 'Site not available.' });
+    if (!site || site.status !== 'live' && !(req.tenantPaymentPreviewAuthorized && site.status === 'previewing')) return res.status(404).json({ success: false, message: 'Site not available.' });
     const zone = site.time_zone || 'America/New_York';
 
     const { data: service } = await supabase.from('site_services').select('duration_minutes').eq('id', serviceId).eq('site_id', siteId).single();
     if (!service) return res.status(404).json({ success: false, message: 'Service not found.' });
-    const duration = service.duration_minutes || 30;
+    const duration = req.rescheduleContext?.durationOverride || service.duration_minutes || 30;
 
-    const { data: rules } = await supabase.from('site_availability_rules').select('*')
+    const { data: rules, error: rulesError } = await supabase.from('site_availability_rules').select('*')
       .eq('team_member_id', teamMemberId).eq('site_id', siteId).eq('is_active', true);
 
     const monthStart = DateTime.fromObject({ year: +year, month: +month, day: 1 }, { zone });
@@ -535,10 +547,12 @@ const getMonthAvailability = async (req, res) => {
 
     // Pull all bookings for this barber in the month once
     const monthEnd = monthStart.plus({ months: 1 });
-    const { data: bookings } = await supabase.from('site_bookings').select('starts_at, ends_at, status')
+    const { data: bookings, error: bookingsError } = await supabase.from('site_bookings').select('id, starts_at, ends_at, status')
       .eq('team_member_id', teamMemberId).eq('site_id', siteId).neq('status', 'canceled')
-      .gte('starts_at', monthStart.toUTC().toISO()).lt('starts_at', monthEnd.toUTC().toISO());
-    const busy = (bookings || []).map(b => ({
+      .gt('ends_at', monthStart.toUTC().toISO()).lt('starts_at', monthEnd.toUTC().toISO());
+    const classes=await supabase.from('site_class_sessions').select('starts_at,ends_at').eq('site_id',siteId).eq('team_member_id',teamMemberId).neq('status','canceled').lt('starts_at',monthEnd.toUTC().toISO()).gt('ends_at',monthStart.toUTC().toISO());
+    if(rulesError||bookingsError||classes.error)throw Error('Could not check available times.');
+    const busy = [...(bookings || []),...(classes.data||[])].filter(b=>!req.rescheduleContext?.excludeBookingId||b.id!==req.rescheduleContext.excludeBookingId).map(b => ({
       start: DateTime.fromISO(b.starts_at, { zone }),
       end:   DateTime.fromISO(b.ends_at,   { zone }),
     }));
@@ -898,13 +912,15 @@ const sendGroupSummaryEmail = async ({ siteId, groupId, customerEmail, booked, f
 
     const bits = await getTenantEmailBits(siteId);
     const businessName = bits.name || 'Your booking';
+    const manageLinks=await Promise.all(booked.map(async b=>({label:b.serviceName?.en||'Appointment',url:await require('../lib/bookingManagementToken').bookingManagementLink(supabase,b.id,bits.businessUrl)})));
     await sendMail({
       fromName: businessName,
       replyTo: bits.businessEmail || undefined,
       to: customerEmail,
       subject: 'Your visit is confirmed',
-      text: `Your visit is confirmed.\n\n${lines}\n\n${totalLine}${failureLines}\n\nWe look forward to seeing you.`,
+      text: `Your visit is confirmed.\n\n${lines}\n\n${totalLine}${failureLines}\n\nWe look forward to seeing you.${manageLinks.filter(link=>link.url).map(link=>`\n\nManage ${link.label}: ${link.url}`).join('')}`,
       html: emails.visitConfirmation({
+        manageLinks,
         businessName,
         businessLogoUrl: bits.logoUrl, businessAccent: bits.accent, businessFont: bits.font, businessPhotoUrl: bits.photoUrl,
         businessUrl: bits.businessUrl,
@@ -1038,7 +1054,7 @@ const listClassSessions = async ({ siteId, serviceId, days = 21, allowedStatuses
 };
 
 // Core: reserve a spot in a class session. Returns { ok, code?, message?, idempotent?, booking }.
-const bookClassSession = async ({ siteId, sessionId, customer, notes, paymentIntentId, allowedStatuses = ['live'], source = 'web', emailFromName = 'Bookings' }) => {
+const bookClassSession = async ({ siteId, sessionId, serviceId, customer, notes, paymentIntentId, pending = false, checkoutExpiresAt, allowedStatuses = ['live'], source = 'web', emailFromName = 'Bookings' }) => {
   if (!siteId || !sessionId || !customer) return { ok: false, code: 400, message: 'Missing required fields.' };
   if (!customer.email && !customer.phone) return { ok: false, code: 400, message: 'Please provide an email or phone.' };
 
@@ -1051,7 +1067,9 @@ const bookClassSession = async ({ siteId, sessionId, customer, notes, paymentInt
     .select('id, service_id, team_member_id, starts_at, ends_at, capacity, status, service:site_services(name)')
     .eq('id', sessionId).eq('site_id', siteId).single();
   if (!s) return { ok: false, code: 404, message: 'Class not found.' };
-  if (s.status !== 'scheduled') return { ok: false, code: 409, message: 'That class is no longer available.' };
+  if ((serviceId && s.service_id !== serviceId) || s.status !== 'scheduled' || Date.parse(s.starts_at) <= Date.now()) return { ok: false, code: 409, message: 'That class is no longer available.' };
+
+  if (pending && (paymentIntentId || !checkoutExpiresAt || !Number.isFinite(Date.parse(checkoutExpiresAt)) || Date.parse(checkoutExpiresAt) <= Date.now())) return {ok:false,code:400,message:'Invalid class hold.'};
 
   const { count } = await supabase.from('site_bookings')
     .select('id', { count: 'exact', head: true }).eq('class_session_id', sessionId).neq('status', 'canceled');
@@ -1106,7 +1124,8 @@ const bookClassSession = async ({ siteId, sessionId, customer, notes, paymentInt
 
   // Already booked into this session → idempotent.
   const { data: dupe } = await supabase.from('site_bookings')
-    .select('id').eq('class_session_id', sessionId).eq('customer_id', customerId).neq('status', 'canceled').maybeSingle();
+    .select('id,status').eq('class_session_id', sessionId).eq('customer_id', customerId).neq('status', 'canceled').maybeSingle();
+  if (dupe && (pending || dupe.status === 'pending_payment')) return {ok:false,code:409,message:'You already have a booking or checkout for this class.'};
   if (dupe) return { ok: true, idempotent: true, booking: { id: dupe.id, date: start.toFormat('cccc, LLLL d'), time: start.toFormat('h:mm a') } };
 
   const { data: booking, error: bErr } = await supabase.from('site_bookings').insert([{
@@ -1114,11 +1133,12 @@ const bookClassSession = async ({ siteId, sessionId, customer, notes, paymentInt
     class_session_id: sessionId, service_name_snapshot: s.service?.name,
     starts_at: s.starts_at, ends_at: s.ends_at,
     duration_minutes: Math.max(1, Math.round(end.diff(start, 'minutes').minutes)),
-    status: 'confirmed', customer_notes: notes?.trim() || null,
+    status: pending ? 'pending_payment' : 'confirmed', checkout_expires_at: pending ? checkoutExpiresAt : null, customer_notes: notes?.trim() || null,
     source,
     ...paymentFields,
   }]).select().single();
-  if (bErr) return { ok: false, code: 500, message: bErr.message };
+  if (bErr) return { ok: false, code: ['23505','23P01'].includes(bErr.code) ? 409 : 500, message: ['23505','23P01'].includes(bErr.code) ? 'That class seat is no longer available.' : 'Could not book this class.' };
+  if (pending) return {ok:true,code:201,pending:true,bookingId:booking.id};
 
   try {
     if (customer.email) {
@@ -1130,6 +1150,7 @@ const bookClassSession = async ({ siteId, sessionId, customer, notes, paymentInt
         subject: 'Your class is booked',
         text: `You're booked for ${en(s.service?.name)} on ${start.toFormat('cccc, LLLL d')} at ${start.toFormat('h:mm a')}.\n\nSee you there!`,
         html: emails.classConfirmation({
+          manageUrl:await require('../lib/bookingManagementToken').bookingManagementLink(supabase,booking.id,bits.businessUrl),
           businessName: emailFromName,
           businessLogoUrl: bits.logoUrl, businessAccent: bits.accent, businessFont: bits.font, businessPhotoUrl: bits.photoUrl,
         businessUrl: bits.businessUrl,

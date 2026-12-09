@@ -132,7 +132,7 @@ function lineLocation(number) {
   } catch { return null; }
 }
 const twimlAppSid   = process.env.TWILIO_TWIML_APP_SID  || null;
-const publicBaseUrl = process.env.PUBLIC_BASE_URL || 'https://api.stemfra.com';
+
 
 const twilioClient = twilio(accountSid, authToken);
 
@@ -159,6 +159,6 @@ module.exports = {
   staffLineForNumber,
   markLineForNumber,
   twimlAppSid,
-  publicBaseUrl,
+  publicBaseUrl: () => require('../lib/checkoutOrigins').configuredOrigin('PUBLIC_BASE_URL', { relay: true }),
   isVoiceConfigured,
 };

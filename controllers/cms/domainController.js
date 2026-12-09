@@ -31,10 +31,10 @@ function cleanDomain(input) {
 async function loadVerticalAndDomain(siteId) {
   const { data } = await supabase
     .from('sites')
-    .select('custom_domain, vertical:verticals(slug)')
+    .select('custom_domain, vertical:verticals(slug), template:templates(slug,metadata)')
     .eq('id', siteId)
     .single();
-  return { slug: data?.vertical?.slug || null, customDomain: data?.custom_domain || null };
+  return { template: data?.template, slug: data?.vertical?.slug || null, customDomain: data?.custom_domain || null };
 }
 
 // POST /api/cms/site-domain { siteId, domain }
@@ -49,8 +49,8 @@ async function connect(req, res) {
       return res.status(400).json({ error: 'Enter a valid domain, e.g. salon.com or www.salon.com' });
     }
 
-    const { slug } = await loadVerticalAndDomain(siteId);
-    const project = projectFor(slug); // throws if the vertical isn't mapped
+    const { slug, template } = await loadVerticalAndDomain(siteId);
+    const project = projectFor(slug, template); // throws if the vertical isn't mapped
     if (clean.endsWith('.stemfra.com')) {
       return res.status(400).json({ error: 'That is a Stemfra address. Enter a domain you own, e.g. yourshop.com' });
     }
@@ -79,9 +79,9 @@ async function status(req, res) {
     const site = await verifySiteOwnership(req.cmsUser.id, siteId);
     if (!site) return res.status(403).json({ error: 'You do not have access to this site.' });
 
-    const { slug, customDomain } = await loadVerticalAndDomain(siteId);
+    const { slug, template, customDomain } = await loadVerticalAndDomain(siteId);
     if (!customDomain) return res.json({ domain: null });
-    const project = projectFor(slug);
+    const project = projectFor(slug, template);
     const { data: regCharge } = await supabase.from('billing_charges').select('id')
       .eq('site_id', siteId)
       .contains('metadata', { type: 'domain_registration', domain: customDomain })
@@ -121,9 +121,9 @@ async function disconnect(req, res) {
     const site = await verifySiteOwnership(req.cmsUser.id, siteId);
     if (!site) return res.status(403).json({ error: 'You do not have access to this site.' });
 
-    const { slug, customDomain } = await loadVerticalAndDomain(siteId);
+    const { slug, template, customDomain } = await loadVerticalAndDomain(siteId);
     if (customDomain) {
-      const project = projectFor(slug);
+      const project = projectFor(slug, template);
       // Clears the custom hostname / zone route / legacy Pages attach, apex
       // and www twin alike. Idempotent.
       await tenantHosts.detachBrandDomain({ project, domain: customDomain });
@@ -196,7 +196,7 @@ async function searchDomains(req, res) {
     // Which purchase mode the register button will use (drives the CMS copy).
     const purchaseMode = (await domainBalance.purchasesSuspended()) ? 'invoice_first' : 'instant';
 
-    const { data: subscription } = await supabase.from('subscriptions').select('provider,status,currency,monthly_amount_cents,current_period_end').eq('site_id', req.query.siteId).maybeSingle();
+    const { data: subscription } = await supabase.from('subscriptions').select('provider,status,currency,monthly_amount_cents,current_period_end,metadata').eq('site_id', req.query.siteId).maybeSingle();
     res.json({ exact, alternates, purchaseMode, includedRegistrationCapCents: domainAllowance(subscription, null).eligible ? 3000 : 0 });
   } catch (e) {
     res.status(502).json({ error: e.message });
@@ -257,7 +257,7 @@ async function registerOwn(req, res) {
     if (!reg.isConfigured()) return res.status(503).json({ error: 'Domain registration is not available right now.', code: 'registrar_unconfigured' });
     if (!domain) return res.status(400).json({ error: 'domain is required' });
 
-    const { slug, customDomain } = await loadVerticalAndDomain(siteId);
+    const { slug, template, customDomain } = await loadVerticalAndDomain(siteId);
     if (customDomain) {
       return res.status(409).json({ error: `This site is already connected to ${customDomain}. Disconnect it first to register a new domain.` });
     }
@@ -269,7 +269,7 @@ async function registerOwn(req, res) {
     // ROADMAP task 57 gap b).
     const { data: sub } = await supabase
       .from('subscriptions')
-      .select('id, currency, provider, status, monthly_amount_cents, current_period_end')
+      .select('id, currency, provider, status, monthly_amount_cents, current_period_end, metadata')
       .eq('site_id', siteId)
       .maybeSingle();
 
@@ -368,7 +368,7 @@ async function manage(req, res) {
     } catch { /* pricing best-effort */ }
 
     const renewalSub = await supabase.from('subscriptions')
-      .select('provider,status,currency,monthly_amount_cents,current_period_end')
+      .select('provider,status,currency,monthly_amount_cents,current_period_end,metadata')
       .eq('site_id', req.query.siteId).maybeSingle();
     if (renewalSub.error) throw new Error('Could not verify domain renewal coverage.');
     const renewalCoverage = domainAllowance(renewalSub.data, renewalRetailCents);

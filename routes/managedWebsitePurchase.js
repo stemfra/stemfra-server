@@ -17,8 +17,8 @@ const fail = (message, status) => Object.assign(Error(message), { status });
 const enabled = () => process.env.MANAGED_WEBSITE_PURCHASE_ENABLED === 'true';
 router.get('/config', (_req, res) => res.set('Cache-Control', 'no-store').json({
   enabled: enabled(),
-  embeddedCheckout: enabled() && process.env.WHOP_ENABLED === 'true' && process.env.WHOP_SANDBOX === 'false' && process.env.WHOP_WEBSITE_CUSTOM_PRODUCTION === 'true',
-  cmsEmbeddedCheckout: process.env.WHOP_ENABLED === 'true' && process.env.WHOP_SANDBOX === 'false' && process.env.WHOP_CMS_CARD_CHECKOUT_PRODUCTION === 'true',
+  embeddedCheckout: enabled() && cartEnabled(),
+  cmsEmbeddedCheckout: process.env.WHOP_ENABLED === 'true' && ['true', 'false'].includes(process.env.WHOP_SANDBOX) && require('../lib/whop/cmsCardCheckout').enabled(process.env.WHOP_SANDBOX === 'true'),
 }));
 router.use((_req, res, next) => enabled() ? next() : res.status(503).json({ error: 'Checkout is temporarily unavailable.' }));
 router.get('/sandbox-return', (req, res) => {
@@ -55,12 +55,19 @@ const route = fn => async (req, res) => {
 };
 router.get('/cart/card-config', route(async req => {
   if (!cartEnabled()) throw fail('Card checkout is unavailable.', 404);
+  const cfg = core.config();
+  if (req.query.websitePlan !== undefined) {
+    const plans = require('../lib/websitePlans');
+    const plan = plans.offer(req.query.websitePlan);
+    if (!plans.configured(cfg, req.query.websitePlan) || req.query.currency !== plan.currency || req.query.version !== plan.version)
+      throw fail('The subscription price has changed or the plan is unavailable.', 409);
+    return { environment: cfg.sandbox ? 'sandbox' : 'production', accountId: cfg.account, planId: cfg.plans[plan.key].plan };
+  }
   const price = req.query.currency === 'USD' ? catalogue.active('USD') : null;
   if (!price || price.id !== req.query.version) throw fail('The subscription price has changed.', 409);
-  const cfg = core.config();
   const planId = cfg.plans[price.plan_key]?.plan;
   if (!planId) throw fail('Card checkout is unavailable.', 503);
-  return { accountId: cfg.account, planId };
+  return { environment: cfg.sandbox ? 'sandbox' : 'production', accountId: cfg.account, planId };
 }));
 const privateTestPlan = 'managed_website_private_test';
 function privateTestOffer(req) {
@@ -78,6 +85,17 @@ function privateTestOffer(req) {
 }
 router.post('/private-offer', route(privateTestOffer));
 function checkoutQuoteGate(req, res, next) {
+  if (req.body?.websitePlan !== undefined) {
+    try {
+      if (req.body.privateTestToken !== undefined) throw fail('Choose one checkout offer.', 400);
+      const plans = require('../lib/websitePlans');
+      const offer = plans.offer(req.body.websitePlan);
+      if (!plans.configured(core.config(), req.body.websitePlan)) throw fail('This website plan is not available yet.', 503);
+      if (req.body.subscriptionCurrency !== offer.currency || req.body.pricingVersion !== offer.version)
+        throw fail('The subscription price has changed. Reload and review the current price.', 409);
+      return next();
+    } catch (error) { return res.status(error.status || 503).json({ error: error.message }); }
+  }
   if (req.body?.privateTestToken === undefined) return catalogue.newQuoteGate(req, res, next);
   try {
     const offer = privateTestOffer(req);
@@ -90,6 +108,7 @@ function checkoutQuoteGate(req, res, next) {
   }
 }
 router.post('/start', checkoutQuoteGate, route(async req => {
+  if (req.body.websitePlan === 'basic' && !req.body.vertical) throw fail('Choose your business type.', 400);
   const cartCheckout = req.body.cartCheckout === true;
   if (cartCheckout && !cartEnabled()) throw fail('Card checkout is unavailable.', 404);
   if (req.body.termsAccepted !== true) throw Object.assign(Error('Accept the subscription terms to continue.'), { status: 400 });
@@ -106,14 +125,17 @@ router.post('/start', checkoutQuoteGate, route(async req => {
   const vertical = starter?.vertical?.slug || require('../lib/verticalConfig').resolveVerticalSlug(req.body.vertical || 'barbers');
   if (!starterId && !require('../lib/verticalConfig').configFor(vertical)) throw Object.assign(Error('Choose an available business type.'), { status: 400 });
   const price = req.body.privateTestToken === undefined
-    ? require('../lib/whop/websitePrices').price(req.body.subscriptionCurrency)
+    ? (req.body.websitePlan ? require('../lib/websitePlans').offer(req.body.websitePlan) : require('../lib/whop/websitePrices').price(req.body.subscriptionCurrency))
     : { key: privateTestPlan, version: privateTestPlan };
   // The issuer must return to the origin that owns the browser checkout session.
   const requestOrigin = req.get('origin');
-  const checkoutOrigin = requestOrigin === process.env.CLIENT_ALTERNATE_URL?.trim() ? requestOrigin : undefined;
+  const checkoutOrigin = [process.env.CLIENT_URL, process.env.CLIENT_ALTERNATE_URL, process.env.WEBSITES_ORIGIN]
+    .some(value => value?.trim() === requestOrigin) ? requestOrigin : undefined;
   return service.start({ vertical, starterId, planKey: price.key, country: req.body.country || null, ...(checkoutOrigin ? { checkoutOrigin } : {}), ...(cartCheckout ? { cartCheckout } : {}),
     claimToken: typeof req.body.claimToken === 'string' ? req.body.claimToken : null,
-    acceptedAt: new Date().toISOString(), legalVersions: require('../lib/legalDocs').LEGAL_DOCS, clientIp: require('../lib/clientIp').clientIp(req), userAgent: String(req.headers['user-agent'] || '').slice(0, 500), pricingVersion: price.version }, core.config());
+    acceptedAt: new Date().toISOString(), legalVersions: req.body.websitePlan
+      ? require('../lib/legalDocs').websiteLegalDocs() : require('../lib/legalDocs').LEGAL_DOCS,
+    clientIp: require('../lib/clientIp').clientIp(req), userAgent: String(req.headers['user-agent'] || '').slice(0, 500), pricingVersion: price.version }, core.config());
 }));
 async function purchase(req) { return service.load(req.body.id, req.body.key); }
 router.post('/card/quote', route(async req => service.quoteCard(await purchase(req), core.config(), req.body.address)));
@@ -127,6 +149,8 @@ router.post('/status', route(async req => {
   const verified = !auth?.error && isPurchaseOwner(p, auth?.data?.user);
   const returning = p.snapshot?.paid && p.auth_user_id && !p.new_account ? await db.auth.admin.getUserById(p.auth_user_id) : null;
   return { state: p.state, restartInUsd: p.state === 'pending' && p.currency !== 'USD' && !p.selection?.cardAttempt && !p.checkout_id && !p.snapshot?.paid, verified, siteId: verified && p.state === 'complete' ? p.site_id : null,
+    ...(p.state === 'pending' && !p.selection?.cardAttempt && p.selection?.lastCardFailure?.code === 'quote_expired'
+      ? { retryCheckout: { reason: 'quote_expired', vertical: p.selection.vertical } } : {}),
     ...(p.selection?.cardAttempt ? { cardPaymentStarted: true, cardPaymentId: p.selection.cardAttempt.paymentId || null } : {}),
     ...(p.snapshot?.paid ? { email: p.snapshot.customer_email, newAccount: p.state !== 'complete' && p.new_account === true, existingLogin: isPurchaseOwner(p, returning?.data?.user), codeSentAt: p.otp_sent_at || null } : {}) };
 }));
@@ -150,7 +174,9 @@ router.post('/cart/verify', route(async req => {
   if (error || !data.session || !isPurchaseOwner(p, data.user)) throw fail('That code could not be verified. Check it or request a new one.', 400);
   const grant = randomBytes(32).toString('hex');
   handoffs.set(grant, { id: p.id, access_token: data.session.access_token, refresh_token: data.session.refresh_token });
-  setTimeout(() => handoffs.delete(grant), 120000).unref();
+  // Allow time to enter business details and a new password after email verification.
+  // The opaque grant remains purchase-bound and contains no browser-visible session.
+  setTimeout(() => handoffs.delete(grant), 10 * 60 * 1000).unref();
   return { grant };
 }));
 router.post('/cart/exchange', route(async req => {

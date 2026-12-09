@@ -119,8 +119,8 @@ async function billingPortal(req, res) {
 
 /**
  * POST /api/site-members/cancel-booking  { bookingId }
- * A member cancels their OWN upcoming appointment. No refund (refunds stay
- * owner-decided); membership cancellation is owner-managed elsewhere.
+ * A member cancels their OWN upcoming appointment. Agreed policy records the
+ * refund due; the owner confirms money movement through existing refund controls; membership cancellation is owner-managed elsewhere.
  */
 /**
  * Cancel core. Takes an ALREADY-VERIFIED member ({ id, email }) rather than a
@@ -129,42 +129,74 @@ async function billingPortal(req, res) {
  * forgetting the audit row and the cancellation emails.
  * @returns { ok, code?, message? }
  */
-async function cancelBookingCore({ bookingId, member }) {
+async function cancelBookingCore({ bookingId, member, preview = false, expectedRefundCents }) {
   const user = member;
   if (!user) return { ok: false, code: 401, message: 'Not signed in.' };
   if (!bookingId) return { ok: false, code: 400, message: 'Missing bookingId.' };
 
   const { data: b } = await supabase
-    .from('site_bookings').select('id, site_id, customer_id, starts_at, status').eq('id', bookingId).single();
+    .from('site_bookings').select('id, site_id, customer_id, starts_at, status, metadata, payment_status, amount_cents').eq('id', bookingId).single();
   if (!b) return { ok: false, code: 404, message: 'Booking not found.' };
 
   const { data: cust } = await supabase
     .from('site_customers').select('auth_user_id, email').eq('id', b.customer_id).single();
-  const owns = cust && (cust.auth_user_id === user.id || (cust.email || '').toLowerCase() === (user.email || '').toLowerCase());
+  const owns = cust && (cust.auth_user_id === user.id || !!user.email && !!cust.email && cust.email.toLowerCase() === user.email.toLowerCase());
   if (!owns) return { ok: false, code: 403, message: 'Not your booking.' };
 
+  const automatic=process.env.CUSTOMER_AUTO_REFUNDS_ENABLED==='true';
+  if(b.status==='canceled'&&b.metadata?.cancellation_policy_decision?.kind==='customer_cancel'){
+    if(!preview&&automatic&&b.metadata.automatic_cancellation_refund){try{await require('../lib/tenantPayments/automaticCancellationRefund').enqueueCancellationRefund({db:supabase,cfg:require('../lib/tenantPayments/config').config(),booking:b});}catch{/* pending outbox is retried by the queue sweep */}}
+    return {ok:true,booking:b,alreadyCanceled:true,refund:b.metadata.cancellation_policy_decision};
+  }
   if (b.status !== 'confirmed') return { ok: false, code: 400, message: 'This booking can no longer be canceled.' };
   if (new Date(b.starts_at).getTime() <= Date.now()) return { ok: false, code: 400, message: 'Past appointments cannot be canceled.' };
 
-  await supabase.from('site_bookings').update({ status: 'canceled' }).eq('id', b.id);
+  let refund=null,cancellationChanged=true;
+  if(b.metadata?.online_refund_policy&&b.metadata?.refund_policy_accepted_at){
+    const policy=require('../lib/tenantPayments/cancellationPolicy').createCancellationPolicy({db:supabase});
+    const agreed=await policy.load(b.id,b.site_id);
+    refund=policy.preview(agreed,{kind:'customer_cancel'});
+    if(preview)return {ok:true,refund};
+    let cfg=null;
+    if(automatic){cfg=require('../lib/tenantPayments/config').config();if(!cfg?.refundQueueEnabled)throw Object.assign(Error('Automatic cancellation refunds are temporarily unavailable. Please try again.'),{status:503});}
+    let recorded;
+    try{recorded=await policy.record(b,{kind:'customer_cancel',expectedRefundCents,automatic},user.email);}
+    catch(error){
+      // A concurrent click may have committed the same decision. Reload and
+      // return that decision instead of creating a new financial obligation.
+      const fresh=await policy.load(b.id,b.site_id);
+      if(fresh.status!=='canceled'||fresh.metadata?.cancellation_policy_decision?.kind!=='customer_cancel')throw error;
+      recorded={booking:fresh,decision:policy.preview(fresh,{kind:'customer_cancel'}),newlyRecorded:false};
+    }
+    refund=recorded.decision;
+    cancellationChanged=recorded.newlyRecorded!==false;
+    if(automatic){try{refund.automaticRefund=await require('../lib/tenantPayments/automaticCancellationRefund').enqueueCancellationRefund({db:supabase,cfg,booking:recorded.booking});}catch{refund.automaticRefund={state:'pending'};}}
+  }else{
+    if(automatic&&['paid','refunded'].includes(b.payment_status))return {ok:false,code:409,message:'This historical payment has no accepted cancellation policy. Please contact the business to arrange its refund.'};
+    if(preview)return {ok:true,refund:null};
+    const updated=await supabase.from('site_bookings').update({ status: 'canceled' }).eq('id', b.id).eq('status','confirmed').select('id').maybeSingle();
+    if(updated.error)throw updated.error;
+    cancellationChanged=!!updated.data;
+  }
+  if(!cancellationChanged)return {ok:true,booking:b,refund,alreadyCanceled:true};
   await logSiteActivity({
     siteId: b.site_id, actorName: user.email,
     action: 'booking_canceled_by_member', entityType: 'site_booking', entityId: b.id,
   });
   sendCancellationEmails(b.id, { canceledByBusiness: false }).catch(() => {});
-  return { ok: true, booking: b };
+  return { ok: true, booking: b, refund };
 }
 
 async function cancelBooking(req, res) {
   try {
     const user = await getMemberFromToken(req);
     if (!user) return res.status(401).json({ success: false, message: 'Not signed in.' });
-    const r = await cancelBookingCore({ bookingId: (req.body || {}).bookingId, member: user });
+    const r = await cancelBookingCore({ bookingId: (req.body || {}).bookingId, member: user, preview:req.body?.preview===true, expectedRefundCents:req.body?.expectedRefundCents });
     if (!r.ok) return res.status(r.code || 500).json({ success: false, message: r.message });
-    return res.json({ success: true });
+    return res.json({ success: true, refund:r.refund });
   } catch (err) {
     console.error('[siteMembers.cancelBooking]', err.message);
-    return res.status(500).json({ success: false, message: 'Could not cancel.' });
+    return res.status(err.status||500).json({ success: false, message: err.status?err.message:'Could not cancel.' });
   }
 }
 
@@ -261,59 +293,41 @@ async function reactivateSubscription(req, res) {
  * service). Re-checks the coach is free at the new slot before saving.
  */
 /** Reschedule core. Same contract and reasoning as cancelBookingCore. */
-async function rescheduleBookingCore({ bookingId, date, time, member }) {
+async function rescheduleBookingCore({ bookingId, date, time, teamMemberId,expectedStartsAt, member }) {
   const user = member;
   if (!user) return { ok: false, code: 401, message: 'Not signed in.' };
   if (!bookingId || !date || !time) return { ok: false, code: 400, message: 'Missing bookingId, date or time.' };
 
   const { data: b } = await supabase
     .from('site_bookings')
-    .select('id, site_id, customer_id, team_member_id, service_id, starts_at, status, duration_minutes')
+    .select('id, site_id, customer_id, team_member_id, service_id, starts_at, status, duration_minutes, metadata, class_session_id')
     .eq('id', bookingId).single();
   if (!b) return { ok: false, code: 404, message: 'Booking not found.' };
 
   const { data: cust } = await supabase
     .from('site_customers').select('auth_user_id, email, metadata').eq('id', b.customer_id).single();
-  const owns = cust && (cust.auth_user_id === user.id || (cust.email || '').toLowerCase() === (user.email || '').toLowerCase());
+  const owns = cust && (cust.auth_user_id === user.id || !!user.email && !!cust.email && cust.email.toLowerCase() === user.email.toLowerCase());
   if (!owns) return { ok: false, code: 403, message: 'Not your booking.' };
+  if(b.class_session_id)return {ok:false,code:409,message:'Please cancel and book a new class session.'};
   if (cust.metadata?.suspended) return { ok: false, code: 403, message: 'This account is suspended. Please contact us.' };
   if (b.status !== 'confirmed') return { ok: false, code: 400, message: 'This booking can no longer be changed.' };
   if (new Date(b.starts_at).getTime() <= Date.now()) return { ok: false, code: 400, message: 'Past appointments cannot be rescheduled.' };
 
-  const { data: site } = await supabase.from('sites').select('time_zone').eq('id', b.site_id).single();
-  const zone = site?.time_zone || 'America/New_York';
-  const duration = b.duration_minutes || 60;
-  const start = DateTime.fromISO(`${date}T${time}`, { zone });
-  if (!start.isValid) return { ok: false, code: 400, message: 'Invalid date or time.' };
-  if (start.toMillis() <= Date.now()) return { ok: false, code: 400, message: 'Pick a future time.' };
-  const newStartISO = start.toUTC().toISO();
-  const newEndISO = start.plus({ minutes: duration }).toUTC().toISO();
-
-  const { data: clashes } = await supabase
-    .from('site_bookings').select('id')
-    .eq('site_id', b.site_id).eq('team_member_id', b.team_member_id).eq('status', 'confirmed')
-    .neq('id', b.id).lt('starts_at', newEndISO).gt('ends_at', newStartISO);
-  if (clashes && clashes.length) return { ok: false, code: 409, message: 'That time is no longer available. Pick another.' };
-
-  await supabase.from('site_bookings').update({
-    starts_at: newStartISO, ends_at: newEndISO,
-    reminder_24h_sent_at: null, reminder_2h_sent_at: null,
-  }).eq('id', b.id);
-  await logSiteActivity({
-    siteId: b.site_id, actorName: user.email,
-    action: 'booking_rescheduled_by_member', entityType: 'site_booking', entityId: b.id,
-    details: { new_starts_at: newStartISO },
-  });
-  sendRescheduleEmails(b.id, { oldStartsAtISO: b.starts_at }).catch(() => {});
-  return { ok: true, booking: b, startsAt: newStartISO };
+  const engine=require('../lib/bookingReschedule').createBookingReschedule({db:supabase,bookings:require('./bookingController')});
+  const full=await engine.load(b.id,b.site_id),result=await engine.save(full,{date,time,teamMemberId,expectedStartsAt});
+  if(result.changed){
+    await logSiteActivity({siteId:b.site_id,actorName:user.email,action:'booking_rescheduled_by_member',entityType:'site_booking',entityId:b.id,details:{new_starts_at:result.proposed.startsAt,new_team_member_id:result.proposed.teamMemberId}}).catch(()=>{});
+    sendRescheduleEmails(b.id,{oldStartsAtISO:b.starts_at}).catch(()=>{});
+  }
+  return {ok:true,booking:result.booking,startsAt:result.proposed.startsAt};
 }
 
 async function rescheduleBooking(req, res) {
   try {
     const user = await getMemberFromToken(req);
     if (!user) return res.status(401).json({ success: false, message: 'Not signed in.' });
-    const { bookingId, date, time } = req.body || {};
-    const r = await rescheduleBookingCore({ bookingId, date, time, member: user });
+    const { bookingId, date, time,teamMemberId,expectedStartsAt } = req.body || {};
+    const r = await rescheduleBookingCore({ bookingId, date, time,teamMemberId,expectedStartsAt, member: user });
     if (!r.ok) return res.status(r.code || 500).json({ success: false, message: r.message });
     return res.json({ success: true });
   } catch (err) {

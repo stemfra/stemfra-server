@@ -26,3 +26,6 @@ README.md
 docker-compose.yml
 .dockerignore
 Dockerfile
+
+# Private provider identity-verification evidence must never ship.
+docs/assets/whop-verification/

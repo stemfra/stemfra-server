@@ -154,7 +154,7 @@ async function use(req, res) {
       if (row) {
         const known = placesLookup.candidateFromPlaceRow(row);
         c.socials = { ...(known.socials || {}), ...Object.fromEntries(Object.entries(c.socials || {}).filter(([, v]) => v)) };
-        for (const k of ['description', 'category', 'website', 'neighborhood', 'location', 'rating', 'reviews']) if (c[k] == null || c[k] === '') c[k] = known[k];
+        for (const k of ['description', 'category', 'website', 'neighborhood', 'location', 'rating', 'reviews', 'imageUrl']) if (c[k] == null || c[k] === '') c[k] = known[k];
         if (!c.claimed && known.claimed) c.claimed = true;
         if (!c.imagesCount && known.imagesCount) c.imagesCount = known.imagesCount;
         if ((!c.openingHours || !c.openingHours.length) && known.openingHours.length) { c.openingHours = known.openingHours; c.businessHours = c.businessHours || known.businessHours; }

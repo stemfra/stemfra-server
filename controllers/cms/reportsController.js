@@ -98,7 +98,10 @@ async function loadMembershipCash(siteId, fromIso, toIso) {
 //              shown for the owner's own picture, NEVER in the commission basis
 function classify(b) {
   const amt = b.amount_cents || 0;
-  if (b.payment_status === 'paid') return { kind: 'online', cents: amt };
+  if (b.payment_status === 'paid') {
+    const refunded=Number.isSafeInteger(b.metadata?.refunded_total_cents)?Math.max(0,b.metadata.refunded_total_cents):0;
+    return { kind: 'online', cents: Math.max(0,amt-refunded) };
+  }
   if (b.payment_status === 'refunded') return { kind: 'refunded', cents: amt };
   const ownerMade = typeof b.source === 'string' && b.source.startsWith('owner_');
   if (ownerMade && amt > 0 && (b.status === 'confirmed' || b.status === 'completed')) return { kind: 'walkIn', cents: amt };

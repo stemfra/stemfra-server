@@ -78,14 +78,20 @@ async function getBilling(req, res) {
     .eq('state', 'pending').eq('sandbox', currentEnv).maybeSingle();
   if(pendingIntent.error)return res.status(503).json({error:'Could not verify pending subscription.'});
   const cardCheckout = require('../../lib/whop/cmsCardCheckout');
-  const legacyCurrency = pendingIntent.data && !/^managed_website(?:_usd(?:_|$)|$)/.test(pendingIntent.data.plan_key);
+  const pendingTier = require('../../lib/siteWebsitePrice').tierPrice(pendingIntent.data?.plan_key);
+  const legacyCurrency = pendingIntent.data && !pendingTier && !/^managed_website(?:_usd(?:_|$)|$)/.test(pendingIntent.data.plan_key);
   const pendingCardCheckout = !legacyCurrency && cardCheckout.isCustom(pendingIntent.data);
   const pendingHostedCheckout = Boolean(legacyCurrency || (pendingIntent.data?.acquisition_mode === 'checkout' && !pendingCardCheckout));
   const customCardCheckout = cardCheckout.enabled(currentEnv);
   const pendingSavedPayment = pendingIntent.data?.saved_payment_id || null;
-  if(pendingIntent.data && (!legacyCurrency || pendingIntent.data.checkout_url))pendingSubscriptionCurrency=pendingIntent.data.plan_key === 'managed_website' ? 'USD' : pendingIntent.data.plan_key.replace('managed_website_','').split('_')[0].toUpperCase();
+  if(pendingIntent.data && (!legacyCurrency || pendingIntent.data.checkout_url))pendingSubscriptionCurrency=pendingTier || pendingIntent.data.plan_key === 'managed_website' ? 'USD' : pendingIntent.data.plan_key.replace('managed_website_','').split('_')[0].toUpperCase();
   let subscriptionOffers=[];
-  try {subscriptionOffers=require('../../lib/whop/websitePrices').offers(require('../../lib/whop/core').config()).filter(offer => offer.currency === (pendingSubscriptionCurrency || 'USD'));} catch {}
+  try {
+    const tier = require('../../lib/siteWebsitePrice').tierPrice(sub?.metadata?.website_plan_key);
+    const cfg = require('../../lib/whop/core').config();
+    subscriptionOffers = tier ? (cfg.plans[tier.key]?.plan ? [{ currency: tier.currency, monthlyCents: tier.cents, version: tier.version }] : [])
+      : require('../../lib/whop/websitePrices').offers(cfg).filter(offer => offer.currency === (pendingSubscriptionCurrency || 'USD'));
+  } catch {}
   const preferredSubscriptionCurrency = pendingSubscriptionCurrency || 'USD';
   return res.json({ preferredSubscriptionCurrency, pendingSubscriptionCurrency, pendingHostedCheckout, canResumeHostedCheckout: Boolean(pendingHostedCheckout && pendingIntent.data?.checkout_url), pendingCardCheckout, customCardCheckout, subscriptionOffers, subscription: sub || null, charges, contact, billingIdentity, availablePlans, currentTier, canChangePlan, provider, commissionBank, preInvoice, pendingSavedPayment });
 }

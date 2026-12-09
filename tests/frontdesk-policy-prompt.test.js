@@ -1,0 +1,5 @@
+const {test}=require('node:test'),assert=require('node:assert/strict');let prompt='';
+class FakeOpenAI{constructor(){this.chat={completions:{create:async input=>{prompt=input.messages[0].content;return{choices:[{message:{content:'{"reply":"Okay"}'}}]}}}}}}
+const file=require.resolve('../lib/openaiClient');require.cache[file]={id:file,filename:file,loaded:true,exports:FakeOpenAI};process.env.OPENAI_API_KEY='isolated-test-not-a-key';
+const {runFrontdesk}=require('../lib/frontdeskBrain');
+test('Front Desk routes policy cancellations through verified preview and retains reschedule selections',async()=>{await runFrontdesk({business:'Test',message:'Cancel my appointment and refund it',history:[],context:{}});assert.match(prompt,/set booking.intent='cancel'/);assert.match(prompt,/Never submit a refund or promise an amount in chat/);assert.match(prompt,/retain the chosen date, time and barber name/);assert.match(prompt,/unverified visitors use the secure email-management link/);assert.doesNotMatch(prompt,/CANCELLATION they want money back for/)});

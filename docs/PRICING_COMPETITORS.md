@@ -1,5 +1,8 @@
 # Pricing comparison (updated 2026-09-17)
 
+November 2026 update: the staff [45-provider competitor registry (JSON)](/research/marketplace-competitors.json) includes official pricing URLs, business models and website packaging. The September comparison below is historical.
+
+
 _First read 2026-09-15 (vendor pages), rebuilt 2026-09-17 with the wider provider research
 (`MARKET_RESEARCH_PROVIDERS_2026-09.md`, every figure sourced there) and **the decided Stemfra
 price: a flat 5% of bookings, never more than $400 a month**. Worked example throughout: one shop,

@@ -60,6 +60,7 @@ function mergeBooking(prev, next) {
     date: next.date || p.date || null,
     time: next.time || p.time || null,
     notes: next.notes || p.notes || null,
+    paymentChoice: next.paymentChoice || p.paymentChoice || null,
     customer: { name: nc.name || pc.name || null, email: nc.email || pc.email || null, phone: nc.phone || pc.phone || null },
     confirm: next.confirm === true,
   };
@@ -323,6 +324,11 @@ async function send(req, res) {
       return res.status(403).json({ error: 'Chat is not enabled for this site.' });
     }
 
+    // Subscription entitlements are read from the server-owned purchase, not
+    // from owner-editable theme metadata.
+    const entitlement = await require('../lib/websiteEntitlements').websiteEntitlements(supabase, siteId);
+    if (!entitlement.frontdesk) return res.status(403).json({ error: 'AI Front Desk requires the Business plan.' });
+
     if (!frontdeskBrain.isConfigured()) {
       return res.status(503).json({ error: 'The assistant is not configured yet.' });
     }
@@ -404,13 +410,19 @@ async function send(req, res) {
           : { known: false } },
       });
 
+      // The payment decision is a UI action over the server's retained selection,
+      // not a fresh model guess that can drop customer or booking fields.
+      if (userMsg.content === 'Pay at venue and confirm my booking.' && bookingState?.intent === 'book') {
+        out.booking = {...bookingState, confirm:true, paymentChoice:'onsite'};
+      }
+
       // F3 — if the agent is working a booking, run the real booking tool and
       // (when it produced a note) re-invoke once so the agent's reply is grounded
       // in real availability / a real confirmation. Capped at one extra round-trip.
       // The tool may also return a structured `card` and time `quickReplies`.
       // Changing an existing booking is a different tool: it needs a verified
       // member, and its guards live with the member cores.
-      const wantsManage = out.booking && ['reschedule', 'cancel', 'change', 'move'].includes(
+      const wantsManage = out.booking && ['reschedule', 'cancel', 'change', 'move', 'refund'].includes(
         String(out.booking.intent || '').trim().toLowerCase());
       if (wantsManage) {
         bookingState = mergeBooking(bookingState, out.booking);

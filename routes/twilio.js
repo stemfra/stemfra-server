@@ -53,7 +53,7 @@ function validateTwilioSignature(req) {
   if (!authToken) return false;
   const signature = req.headers['x-twilio-signature'];
   if (!signature) return false;
-  const url = `${publicBaseUrl}${req.originalUrl}`;
+  const url = `${publicBaseUrl()}${req.originalUrl}`;
   return twilio.validateRequest(authToken, signature, url, req.body || {});
 }
 
@@ -190,7 +190,7 @@ router.post('/sms/send', async (req, res) => {
           .replace(/\{\{\s*first_name\s*\}\}/g, first)
           .replace(/\{\{\s*business_name\s*\}\}/g, lead.company_name || 'your business')
           .replace(/\{\{\s*rep_name\s*\}\}/g, rep)
-          .replace(/\{\{\s*claim_link\s*\}\}/g, lead.claim_token ? require('../lib/claimTokens').claimUrl(lead.claim_token) : 'https://stemfra.com/pricing');
+          .replace(/\{\{\s*claim_link\s*\}\}/g, lead.claim_token ? require('../lib/claimTokens').claimUrl(lead.claim_token) : require('../lib/checkoutOrigins').websitePublicUrl('/pricing'));
         text = require('../lib/demoLinks').fillOutreachLinks(text, { templateSlug: lead.template_slug || lead.vertical });
         const off = require('../lib/outreachCompliance').smsSignOff(lead);
         if (off && !text.includes(off)) text = `${text}\n${off}`;
@@ -203,7 +203,7 @@ router.post('/sms/send', async (req, res) => {
       to:    toE164,
       from:  smsFromForNumber(toE164), // market sender by destination (P31)
       body:  text,
-      statusCallback: `${publicBaseUrl}/api/twilio/sms-status`,
+      statusCallback: `${publicBaseUrl()}/api/twilio/sms-status`,
     });
 
     // Persist outbound message.
@@ -281,7 +281,7 @@ router.post('/claim-sms', async (req, res) => {
   const rawFirst = String(lead.first_name || '').trim();
   const generic = ['owner', 'manager', 'team', 'hi', 'hello'];
   const first = rawFirst && !generic.includes(rawFirst.toLowerCase()) && !rawFirst.includes('—') ? rawFirst : '';
-  const link = `${process.env.MARKETING_URL || 'https://stemfra.com'}/claim/${lead.claim_token}`;
+  const link = `${require('../lib/checkoutOrigins').configuredOrigin('MARKETING_URL')}/claim/${lead.claim_token}`;
   // Peter's copy (2026-09-04). The link sits before a newline, not a period,
   // so SMS clients never swallow trailing punctuation into the URL.
   // Canada / UK leads get the sender named in the text (CASL; lib/outreachCompliance).
@@ -290,7 +290,7 @@ router.post('/claim-sms', async (req, res) => {
   try {
     const message = await twilioClient.messages.create({
       to: toE164, from: smsFrom(countryForLead(lead)), body, // UK / Canadian sender when configured (config/twilio)
-      statusCallback: `${publicBaseUrl}/api/twilio/sms-status`,
+      statusCallback: `${publicBaseUrl()}/api/twilio/sms-status`,
     });
 
     const nowIso = new Date().toISOString();
@@ -530,9 +530,9 @@ router.post('/voice', async (req, res) => {
   // entire point. The whisper plays to the recipient between their pickup and
   // the bridge. The caller's confirmation is the red Recording pill in the
   // CallWidget UI.
-  const statusUrl    = `${publicBaseUrl}/api/twilio/voice-status${callRowId ? `?callRowId=${callRowId}` : ''}`;
-  const recordingUrl = `${publicBaseUrl}/api/twilio/recording-status${callRowId ? `?callRowId=${callRowId}` : ''}`;
-  const whisperUrl   = `${publicBaseUrl}/api/twilio/recording-disclosure`;
+  const statusUrl    = `${publicBaseUrl()}/api/twilio/voice-status${callRowId ? `?callRowId=${callRowId}` : ''}`;
+  const recordingUrl = `${publicBaseUrl()}/api/twilio/recording-status${callRowId ? `?callRowId=${callRowId}` : ''}`;
+  const whisperUrl   = `${publicBaseUrl()}/api/twilio/recording-disclosure`;
 
   const dialOpts = {
     callerId: require('../config/twilio').staffLineForNumber(To), // the reps' line for that market: the number the lead will text and call back (P31)
@@ -759,10 +759,10 @@ function appendVoicemailTwiml(twiml, callRowId) {
     "We'll get back to you soon."
   );
   twiml.record({
-    action: `${publicBaseUrl}/api/twilio/voicemail-complete${callRowId ? `?callRowId=${callRowId}` : ''}`,
+    action: `${publicBaseUrl()}/api/twilio/voicemail-complete${callRowId ? `?callRowId=${callRowId}` : ''}`,
     maxLength: 120, // 2 min
     timeout: 5,     // hang up after 5s of silence
-    recordingStatusCallback: `${publicBaseUrl}/api/twilio/recording-status${callRowId ? `?callRowId=${callRowId}` : ''}`,
+    recordingStatusCallback: `${publicBaseUrl()}/api/twilio/recording-status${callRowId ? `?callRowId=${callRowId}` : ''}`,
   });
   // Failsafe — if Record times out without recording or action handler is
   // skipped, this final say + hangup runs.
@@ -851,7 +851,7 @@ router.post('/inbound-voice', async (req, res) => {
     twiml.say({ voice: 'Polly.Joanna' }, 'This call is being recorded.');
   }
 
-  const actionUrl = `${publicBaseUrl}/api/twilio/inbound-dial-result${callRowId ? `?callRowId=${callRowId}` : ''}`;
+  const actionUrl = `${publicBaseUrl()}/api/twilio/inbound-dial-result${callRowId ? `?callRowId=${callRowId}` : ''}`;
   const dialOpts = {
     timeout: 25,
     action:  actionUrl,
@@ -859,7 +859,7 @@ router.post('/inbound-voice', async (req, res) => {
   };
   if (shouldRecord) {
     dialOpts.record = 'record-from-answer-dual';
-    dialOpts.recordingStatusCallback = `${publicBaseUrl}/api/twilio/recording-status${callRowId ? `?callRowId=${callRowId}` : ''}`;
+    dialOpts.recordingStatusCallback = `${publicBaseUrl()}/api/twilio/recording-status${callRowId ? `?callRowId=${callRowId}` : ''}`;
   }
   const dial = twiml.dial(dialOpts);
 

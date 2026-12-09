@@ -11,20 +11,21 @@ test('CMS card checkout quotes the owned site and binds confirmation to that quo
   const realConfig = core.config, realCheckout = core.checkout;
   t.after(() => {
     [dbPath, billingPath, modulePath].forEach((path, i) => { if (originals[i]) require.cache[path] = originals[i]; else delete require.cache[path]; });
-    for (const key of ['WHOP_CMS_CARD_CHECKOUT_SANDBOX', 'WHOP_CMS_CARD_CHECKOUT_PRODUCTION', 'WHOP_CMS_SANDBOX_RETURN_ORIGIN']) {
+    for (const key of ['WHOP_CMS_CARD_CHECKOUT_SANDBOX', 'WHOP_CMS_CARD_CHECKOUT_PRODUCTION', 'WHOP_RETURN_ORIGIN']) {
       if (env[key] === undefined) delete process.env[key]; else process.env[key] = env[key];
     }
     core.config = realConfig; core.checkout = realCheckout;
   });
   process.env.WHOP_CMS_CARD_CHECKOUT_SANDBOX = 'true';
   process.env.WHOP_CMS_CARD_CHECKOUT_PRODUCTION = 'false';
-  process.env.WHOP_CMS_SANDBOX_RETURN_ORIGIN = 'https://relay.example.test';
+  process.env.WHOP_RETURN_ORIGIN = 'https://relay.example.test';
   let intent = { id: 'order', site_id: 'site', requested_by: 'owner', state: 'pending', product: 'website',
     sandbox: true, acquisition_mode: 'pending', plan_id: 'plan_test', plan_key: 'managed_website',
     created_at: new Date().toISOString() };
   const db = {
     async rpc(name, input) { assert.equal(name, 'whop_prepare_checkout'); assert.equal(input.p_target, 'site'); return { data: { ...intent } }; },
     from(table) {
+      if (table === 'subscriptions') return { select(){return this;}, eq(){return this;}, maybeSingle:async()=>({data:null,error:null}) };
       assert.equal(table, 'whop_checkout_intents');
       const filters = {};
       let patch;

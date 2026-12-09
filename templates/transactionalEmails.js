@@ -63,7 +63,7 @@ const STEMFRA_SECURITY = `If you didn't initiate this, contact our support team 
 // ─── Tenant → visitor ─────────────────────────────────────────────────────────
 
 // Single-service appointment confirmation.
-function bookingConfirmation({ businessName, businessLogoUrl, businessEmail, businessUrl, businessAccent, businessFont, businessPhotoUrl, overrideHeading, overrideSubheading, firstName, serviceName, dateLabel, timeLabel, durationLabel, meetLink }) {
+function bookingConfirmation({ businessName, businessLogoUrl, businessEmail, businessUrl, businessAccent, businessFont, businessPhotoUrl, overrideHeading, overrideSubheading, firstName, serviceName, dateLabel, timeLabel, durationLabel, meetLink, manageUrl }) {
   return renderEmail({
     brand: { name: businessName, logoUrl: businessLogoUrl, url: businessUrl, accent: businessAccent, font: businessFont, photoUrl: businessPhotoUrl },
     preheader: `${dateLabel} at ${timeLabel}. See you then.`,
@@ -79,15 +79,16 @@ function bookingConfirmation({ businessName, businessLogoUrl, businessEmail, bus
     // Video calls carry their Join button right in the confirmation — the
     // attached calendar file holds the same link, so no separate Google invite
     // is ever sent (Gmail flags those as "from an unknown sender").
-    cta: meetLink ? { label: 'Join with Google Meet', url: meetLink } : undefined,
-    note: `Need to change or cancel? Just reply to this email and ${businessName} will sort it out.`,
+    cta:meetLink?{label:'Join with Google Meet',url:meetLink}:manageUrl?{label:'Cancel or reschedule',url:manageUrl}:undefined,
+    bodyHtml:meetLink&&manageUrl?`<p><a href="${escapeHtml(manageUrl)}">Cancel or reschedule</a></p>`:'',
+    note: manageUrl?'Use the link above to manage your appointment. Cancellation refunds follow the policy accepted at booking.':`Need to change or cancel? Just reply to this email and ${businessName} will sort it out.`,
     security: tenantSecurityLine(businessName, businessEmail),
     reason: `You're receiving this because you booked an appointment with ${businessName}.`,
   });
 }
 
 // Class / group-session booking confirmation.
-function classConfirmation({ businessName, businessLogoUrl, businessEmail, businessUrl, businessAccent, businessFont, businessPhotoUrl, serviceName, dateLabel, timeLabel }) {
+function classConfirmation({ businessName, businessLogoUrl, businessEmail, businessUrl, businessAccent, businessFont, businessPhotoUrl, serviceName, dateLabel, timeLabel, manageUrl }) {
   return renderEmail({
     brand: { name: businessName, logoUrl: businessLogoUrl, url: businessUrl, accent: businessAccent, font: businessFont, photoUrl: businessPhotoUrl },
     preheader: `${dateLabel} at ${timeLabel}. See you in class.`,
@@ -98,6 +99,7 @@ function classConfirmation({ businessName, businessLogoUrl, businessEmail, busin
       { label: 'Date', value: dateLabel },
       { label: 'Time', value: timeLabel },
     ],
+    cta:manageUrl?{label:'Cancel appointment',url:manageUrl}:undefined,
     note: `Can't make it? Reply to this email and ${businessName} will help.`,
     security: tenantSecurityLine(businessName, businessEmail),
     reason: `You're receiving this because you booked a class with ${businessName}.`,
@@ -105,7 +107,7 @@ function classConfirmation({ businessName, businessLogoUrl, businessEmail, busin
 }
 
 // Multi-service visit (salon basket): one email, one itemized summary.
-function visitConfirmation({ businessName, businessLogoUrl, businessEmail, businessUrl, businessAccent, businessFont, businessPhotoUrl, dateLabel, items, totalLabel, failureNote }) {
+function visitConfirmation({ businessName, businessLogoUrl, businessEmail, businessUrl, businessAccent, businessFont, businessPhotoUrl, dateLabel, items, totalLabel, failureNote, manageLinks=[] }) {
   return renderEmail({
     brand: { name: businessName, logoUrl: businessLogoUrl, url: businessUrl, accent: businessAccent, font: businessFont, photoUrl: businessPhotoUrl },
     preheader: `Your visit on ${dateLabel} is confirmed.`,
@@ -115,6 +117,8 @@ function visitConfirmation({ businessName, businessLogoUrl, businessEmail, busin
       ...items.map(it => ({ label: it.time, value: it.service })),
       totalLabel ? { label: 'Total', value: totalLabel, bold: true } : null,
     ],
+    cta:manageLinks.find(link=>link.url)?{label:'Manage appointment',url:manageLinks.find(link=>link.url).url}:undefined,
+    bodyHtml:manageLinks.filter(link=>link.url).map(link=>`<p><a href="${escapeHtml(link.url)}">Cancel or reschedule ${escapeHtml(link.label)}</a></p>`).join(''),
     note: [failureNote, `Need to change anything? Reply to this email and ${businessName} will sort it out.`]
       .filter(Boolean).join('\n'),
     security: tenantSecurityLine(businessName, businessEmail),
@@ -143,7 +147,7 @@ function bookingReminder({ businessName, businessLogoUrl, businessEmail, busines
 }
 
 // Cancellation confirmation — tenant → visitor.
-function bookingCanceled({ businessName, businessLogoUrl, businessEmail, businessUrl, businessAccent, businessFont, businessPhotoUrl, firstName, serviceName, dateLabel, timeLabel, canceledByBusiness }) {
+function bookingCanceled({ businessName, businessLogoUrl, businessEmail, businessUrl, businessAccent, businessFont, businessPhotoUrl, firstName, serviceName, dateLabel, timeLabel, canceledByBusiness, refundTiming }) {
   return renderEmail({
     brand: { name: businessName, logoUrl: businessLogoUrl, url: businessUrl, accent: businessAccent, font: businessFont, photoUrl: businessPhotoUrl },
     preheader: `Your ${dateLabel} booking has been canceled.`,
@@ -153,6 +157,7 @@ function bookingCanceled({ businessName, businessLogoUrl, businessEmail, busines
       canceledByBusiness
         ? `${businessName} had to cancel the following booking. Sorry about the change of plans:`
         : 'This confirms your cancellation:',
+      ...(refundTiming ? [refundTiming] : []),
     ],
     rows: [
       { label: 'Service', value: serviceName },
@@ -166,7 +171,7 @@ function bookingCanceled({ businessName, businessLogoUrl, businessEmail, busines
 }
 
 // Reschedule/change notification — tenant → visitor.
-function bookingRescheduled({ businessName, businessLogoUrl, businessEmail, businessUrl, businessAccent, businessFont, businessPhotoUrl, firstName, serviceName, dateLabel, timeLabel, oldDateLabel, oldTimeLabel }) {
+function bookingRescheduled({ businessName, businessLogoUrl, businessEmail, businessUrl, businessAccent, businessFont, businessPhotoUrl, firstName, serviceName, dateLabel, timeLabel, oldDateLabel, oldTimeLabel, manageUrl }) {
   return renderEmail({
     brand: { name: businessName, logoUrl: businessLogoUrl, url: businessUrl, accent: businessAccent, font: businessFont, photoUrl: businessPhotoUrl },
     preheader: `New time: ${dateLabel} at ${timeLabel}.`,
@@ -181,6 +186,7 @@ function bookingRescheduled({ businessName, businessLogoUrl, businessEmail, busi
       { label: 'New time', value: timeLabel, bold: true },
       oldDateLabel ? { label: 'Previously', value: `${oldDateLabel}${oldTimeLabel ? ` at ${oldTimeLabel}` : ''}` } : null,
     ],
+    cta:manageUrl?{label:'Cancel or reschedule',url:manageUrl}:undefined,
     note: `Doesn't work for you? Reply to this email and ${businessName} will find a better time.`,
     security: tenantSecurityLine(businessName, businessEmail),
     reason: `You're receiving this because you have a booking with ${businessName}.`,

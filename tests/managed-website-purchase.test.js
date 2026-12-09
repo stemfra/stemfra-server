@@ -1,3 +1,7 @@
+process.env.WHOP_SANDBOX = 'true';
+process.env.WHOP_WEBSITE_CUSTOM_SANDBOX = 'true';
+process.env.CLIENT_URL = 'http://localhost:5196';
+process.env.NODE_ENV = 'development';
 process.env.CMS_URL = 'http://localhost:5180';
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -13,6 +17,7 @@ function fixture(options = {}) {
       insert(r) { insert=r; return q; }, upsert(r) { insert=r; return q; },
       update(p) { patch=p; return q; }, maybeSingle() { one=true; return q; }, single() { one=true; return q; },
       then(resolve,reject) { return Promise.resolve().then(()=>{
+        if (table==='sites') return {data:options.seed || null,error:null};
         if (table!=='managed_website_purchases') return {data:null,error:null};
         if(insert) { rows.set(insert.id,{state:'pending',...insert}); return {data:null,error:null}; }
         const matches=[...rows.values()].filter(r=>filters.every(f=>f(r)));
@@ -35,7 +40,8 @@ function fixture(options = {}) {
 }
 test('Kenya checkout stores only a hashed capability and does not create an account/site before payment',async()=>{
  const f=fixture(), p=await f.service.start({planKey:'kenya',vertical:'barbershops'},f.cfg);
- assert.equal(p.sandboxCheckout?.configurationId,'ch_test');
+ assert.equal(p.embeddedCheckout?.customCard.environment,'sandbox');
+ assert.equal(new URL(p.embeddedCheckout.cardReturnUrl).pathname,'/checkout');
  assert.equal(p.url,undefined);
  assert.equal(f.rows.get(p.id).secret_hash,digest(p.key));assert.notEqual(f.rows.get(p.id).secret_hash,p.key);
  assert.equal(f.calls.onboard,0);assert.equal(f.calls.mail,0);
@@ -121,10 +127,11 @@ test('production checkout selects embedded only when enabled and keeps its HTTPS
     await assert.rejects(f.service.start(selection, cfg), { status: 503 });
     assert.equal(f.rows.size, 0);
 
+    process.env.NODE_ENV = 'production';
     process.env.WHOP_WEBSITE_CUSTOM_PRODUCTION = 'true';
     const result = await f.service.start(selection, cfg);
     assert.equal(result.url, undefined);
-    assert.deepEqual(result.embeddedCheckout.customCard, { accountId: 'biz_live', planId: 'plan_kenya' });
+    assert.deepEqual(result.embeddedCheckout.customCard, { environment: 'production', accountId: 'biz_live', planId: 'plan_kenya' });
     const cardReturn = new URL(result.embeddedCheckout.cardReturnUrl);
     assert.equal(cardReturn.origin, 'https://stemfra.com');
     assert.equal(cardReturn.pathname, '/checkout');
@@ -142,6 +149,7 @@ test('production checkout selects embedded only when enabled and keeps its HTTPS
     await assert.rejects(f.service.start(selection, cfg), { status: 503 });
     assert.equal(f.rows.size, 2);
   } finally {
+    process.env.NODE_ENV = 'development';
     for (const name of names) {
       if (original[name] === undefined) delete process.env[name];
       else process.env[name] = original[name];
@@ -157,6 +165,24 @@ test('a missing CMS destination blocks checkout before creating a purchase', asy
     await assert.rejects(f.service.start({ planKey: 'kenya', vertical: 'barbershops' }, f.cfg), { status: 503 });
     assert.equal(f.rows.size, 0);
   } finally {
+    process.env.NODE_ENV = 'development';
     process.env.CMS_URL = before;
   }
+});
+
+
+test('Basic checks its purchased business type and Smart source before creating a checkout',async()=>{
+ const {randomUUID}=require('crypto'),source=randomUUID(),old=process.env.WEBSITE_BASIC_SEED_SITE_IDS;
+ const cfg={sandbox:true,account:'biz_test',plans:{managed_website_basic:{plan:'plan_basic',currency:'USD',cents:5000}},client:{plans:{retrieve:async()=>({account:{id:'biz_test'},currency:'usd',renewal_price:50,billing_period:30,plan_type:'renewal'})}}};
+ try {
+  process.env.WEBSITE_BASIC_SEED_SITE_IDS=JSON.stringify({salons:source});
+  const wrong=fixture({seed:{id:source,vertical:{slug:'salons'},template:{slug:'maison-lune'}}});
+  await assert.rejects(wrong.service.start({planKey:'managed_website_basic',vertical:'salons'},cfg),{status:503});
+  assert.equal(wrong.rows.size,0);
+  const correct=fixture({seed:{id:source,vertical:{slug:'salons'},template:{slug:'smart-site-salons'}}});
+  await assert.rejects(correct.service.start({planKey:'managed_website_basic',vertical:'crossfit'},cfg),{status:409});
+  const p=await correct.service.start({planKey:'managed_website_basic',vertical:'salons'},cfg);
+  assert.equal(correct.rows.get(p.id).selection.sourceSiteId,source);
+  assert.equal(correct.calls.onboard,0);assert.equal(correct.calls.mail,0);
+ }finally{if(old===undefined)delete process.env.WEBSITE_BASIC_SEED_SITE_IDS;else process.env.WEBSITE_BASIC_SEED_SITE_IDS=old;}
 });

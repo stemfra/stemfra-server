@@ -53,7 +53,7 @@ async function registerDomain(req, res) {
     if (!domain) return res.status(400).json({ error: 'domain is required' });
 
     const { data: site } = await supabase.from('sites')
-      .select('id, subdomain, custom_domain, vertical:verticals(slug)').eq('id', siteId).single();
+      .select('id, subdomain, custom_domain, vertical:verticals(slug), template:templates(slug,metadata)').eq('id', siteId).single();
     if (!site) return res.status(404).json({ error: 'Site not found' });
 
     // Fresh availability + exact cost (the registrar rejects a mismatched cost).

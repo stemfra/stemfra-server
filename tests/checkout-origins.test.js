@@ -21,17 +21,37 @@ test('marketing chooses only a configured return origin', () => {
     WHOP_WEBSITE_CUSTOM_RETURN_ORIGIN: 'http://localhost:5211' }, () => {
     assert.equal(websiteReturnOrigin(false, 'https://untrusted.example.test'), 'https://checkout.example.test');
     assert.equal(websiteReturnOrigin(false, 'https://www.checkout.example.test'), 'https://www.checkout.example.test');
-    assert.equal(websiteReturnOrigin(true, 'https://www.checkout.example.test'), 'http://localhost:5211');
+    assert.equal(websiteReturnOrigin(true, 'https://www.checkout.example.test'), 'https://www.checkout.example.test');
   });
 });
 
-test('CMS sandbox never borrows the production return and retains the website ID', () => {
-  withEnv({ CMS_URL: 'https://cms.example.test', WHOP_RETURN_ORIGIN: undefined,
-    WHOP_CMS_SANDBOX_RETURN_ORIGIN: undefined }, () => {
-    assert.throws(() => cmsCardReturnUrl(true, 'site-1'), { status: 503 });
-    assert.equal(cmsCardReturnUrl(false, 'site-1').href, 'https://cms.example.test/billing?checkout=returned&site=site-1');
+test('CMS return uses the same configured destination in either provider mode', () => {
+  withEnv({ NODE_ENV: 'development', CMS_URL: 'https://localhost:5180', WHOP_RETURN_ORIGIN: undefined }, () => {
+    for (const sandbox of [true, false]) assert.equal(cmsCardReturnUrl(sandbox, 'site-1').href,
+      'https://localhost:5180/billing?checkout=returned&site=site-1');
   });
-  withEnv({ WHOP_CMS_SANDBOX_RETURN_ORIGIN: 'https://relay.example.test' }, () => {
-    assert.equal(cmsCardReturnUrl(true, 'site-1').href, 'https://relay.example.test/billing?checkout=returned&site=site-1');
+});
+
+test('CMS magic-link origins permit localhost only in development and fail closed', () => {
+  const {cmsOrigin}=require('../lib/checkoutOrigins');
+  withEnv({NODE_ENV:'development',CMS_URL:'http://localhost:5180'},()=>assert.equal(cmsOrigin(),'http://localhost:5180'));
+  withEnv({NODE_ENV:'production',CMS_URL:'http://localhost:5180'},()=>assert.throws(cmsOrigin,{status:503}));
+  withEnv({NODE_ENV:'production',CMS_URL:undefined,CMS_PUBLIC_URL:undefined},()=>assert.throws(cmsOrigin,{status:503}));
+});
+
+ test('standalone Websites returns stay on their approved origin while old purchases retain the parent', () => {
+  withEnv({ CLIENT_URL: 'https://parent.example.test', CLIENT_ALTERNATE_URL: 'https://www.parent.example.test',
+    WEBSITES_ORIGIN: 'https://websites.example.test' }, () => {
+    assert.equal(websiteReturnOrigin(false, 'https://websites.example.test'), 'https://websites.example.test');
+    assert.equal(websiteReturnOrigin(false), 'https://parent.example.test');
+    assert.equal(websiteReturnOrigin(false, 'https://websites.example.test.evil.test'), 'https://parent.example.test');
+  });
+});
+
+test('TLS localhost CMS is allowed only with explicit local opt-in', () => {
+  withEnv({ CMS_URL: 'https://localhost:5180' }, () => {
+    const {origin}=require('../lib/checkoutOrigins');
+    assert.equal(origin('CMS_URL',{local:true}), 'https://localhost:5180');
+    assert.throws(()=>origin('CMS_URL'),{status:503});
   });
 });

@@ -39,12 +39,15 @@ test('checkout returns only a Whop HTTPS URL and sends server-owned metadata',as
  assert.equal(args[0].metadata.stemfra_order_id,'internal');assert.equal(args[1].idempotencyKey,'stemfra-checkout-internal');assert.match(result.url,/sandbox.whop.com/);
  cfg.client.checkoutConfigurations.create=async()=>({purchase_url:'https://evil.test/'});await assert.rejects(()=>core.checkout(cfg,{id:'x',plan_key:'launch_starter',product:'ai'},'https://ai.stemfra.com'));
 });
-test('sandbox never uses live product IDs by default',()=>{
- const cfg=core.config({WHOP_ENABLED:'true',WHOP_API_KEY:'test',WHOP_ACCOUNT_ID:'biz_test',WHOP_WEBHOOK_SECRET:'ws_test'});
+test('provider mode must be explicit and plans have no environment fallback',()=>{
+ const env={WHOP_ENABLED:'true',WHOP_API_KEY:'test',WHOP_ACCOUNT_ID:'biz_test',WHOP_WEBHOOK_SECRET:'ws_test'};
+ assert.throws(()=>core.config(env),/WHOP_SANDBOX/);
+ const cfg=core.config({...env,WHOP_SANDBOX:'true'});
+ assert.equal(core.config({...env,WHOP_SANDBOX:'false'}).plans.launch_starter.plan,'');
  assert.equal(cfg.plans.launch_starter.plan,'');assert.equal(core.safeUrl('https://whop.com.evil.test/'),null);
 });
 
-for (const path of ['../lib/whop/core', '../../stemfra_ai/packages/server/src/whop/core.cjs']) {
+for (const path of ['../lib/whop/core']) {
  test(`${path}: cancellation preserves paid period, retries safely and reverses`, async () => {
   const adapter = require(path), f = fixture(); let calls = 0;
   f.cfg.client.memberships.update = async args => { calls++; assert.equal(args.id, f.member.id); f.member.cancel_at_period_end = args.cancel_at_period_end; };
@@ -85,4 +88,27 @@ test('website regional snapshots retain exact currency and gross tax',async()=>{
   const result=await core.snapshot(f.cfg,{type:'payment.succeeded',data:{id:'pay_test'}});assert.equal(result.currency,currency);assert.equal(result.amount_cents,offer.cents+100);
   f.payment.total.currency='jpy';await assert.rejects(()=>core.snapshot(f.cfg,{type:'payment.succeeded',data:{id:'pay_test'}}));
  }
+});
+
+test('marketplace subscriptions verify the dedicated plan and exact USD monthly price', async () => {
+  const env = { WHOP_ENABLED: 'true', WHOP_SANDBOX: 'true', WHOP_API_KEY: 'test',
+    WHOP_ACCOUNT_ID: 'biz_test', WHOP_WEBHOOK_SECRET: 'test', WHOP_PLAN_MARKETPLACE: 'plan_test' };
+  assert.throws(() => core.marketplaceConfig({ ...env, WHOP_PLAN_MARKETPLACE: '' }), /WHOP_PLAN_MARKETPLACE/);
+  assert.throws(() => core.marketplaceConfig({ ...env, WHOP_PLAN_LAUNCH_STARTER: 'plan_test' }), /dedicated/);
+  const f = fixture();
+  const cfg = { ...core.marketplaceConfig(env), client: f.cfg.client };
+  assert.deepEqual(Object.keys(cfg.plans), ['marketplace']);
+  f.member.metadata.stemfra_product = 'marketplace';
+  f.member.renewal_price.amount = '20.00';
+  f.payment.subtotal.amount = '20.00';
+  f.payment.total.amount = '27.00';
+  const event = { type: 'payment.succeeded', data: { id: f.payment.id } };
+  const paid = await core.snapshot(cfg, event);
+  assert.equal(paid.product, 'marketplace');
+  assert.equal(paid.line_items[0].label, 'Marketplace subscription');
+  assert.equal(paid.monthly_cents, 2000);
+  f.payment.subtotal.amount = '19.00';
+  await assert.rejects(core.snapshot(cfg, event), /price_mismatch/);
+  f.member.metadata.stemfra_product = 'website';
+  await assert.rejects(core.snapshot(cfg, event), /product_mismatch/);
 });

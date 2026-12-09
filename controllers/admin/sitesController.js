@@ -169,9 +169,9 @@ async function setCustomDomain(req, res) {
     if (!/^([a-z0-9-]+\.)+[a-z]{2,}$/.test(clean)) {
       return res.status(400).json({ error: 'Enter a valid domain, e.g. salon.com or www.salon.com' });
     }
-    const { data: site } = await supabase.from('sites').select('id, vertical:verticals(slug)').eq('id', siteId).single();
+    const { data: site } = await supabase.from('sites').select('id, vertical:verticals(slug), template:templates(slug,metadata)').eq('id', siteId).single();
     if (!site) return res.status(404).json({ error: 'Site not found.' });
-    const project = projectFor(site.vertical?.slug);
+    const project = projectFor(site.vertical?.slug, site.template);
     if (clean.endsWith('.stemfra.com')) {
       return res.status(400).json({ error: 'Stemfra addresses are served by the wildcard router; enter the client\'s own domain.' });
     }
@@ -193,10 +193,10 @@ async function setCustomDomain(req, res) {
 async function removeCustomDomain(req, res) {
   try {
     const { siteId } = req.params;
-    const { data: site } = await supabase.from('sites').select('custom_domain, vertical:verticals(slug)').eq('id', siteId).single();
+    const { data: site } = await supabase.from('sites').select('custom_domain, vertical:verticals(slug), template:templates(slug,metadata)').eq('id', siteId).single();
     if (!site) return res.status(404).json({ error: 'Site not found.' });
     if (site.custom_domain) {
-      const project = projectFor(site.vertical?.slug);
+      const project = projectFor(site.vertical?.slug, site.template);
       await tenantHosts.detachBrandDomain({ project, domain: site.custom_domain });
       await cf.deleteCnameRecord(site.custom_domain); // no-op if not in our zone
     }

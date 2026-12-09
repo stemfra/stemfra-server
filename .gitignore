@@ -29,3 +29,6 @@ yarn-error.log*
 node_modules
 backups/
 .server-dev.log
+
+# Private provider identity-verification evidence must never ship.
+docs/assets/whop-verification/

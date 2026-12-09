@@ -8,18 +8,18 @@ test('existing paid subscription currency wins over billing address and travel l
 test('single owner subscription preference applies to additional unpaid previews',()=>{
  assert.equal(chooseOffer({...base,subscriptions:[{site_id:'other',currency:'GBP'}]}).currency,'GBP');
 });
-test('mixed owner subscriptions use selected business billing country, never arbitrary first row',()=>{
+test('mixed legacy subscriptions do not choose an arbitrary sibling; new offer is USD',()=>{
  const mixed=[{site_id:'other1',currency:'GBP'},{site_id:'other2',currency:'CAD'}];
- assert.equal(chooseOffer({...base,subscriptions:mixed,billingCountry:'Canada'}).currency,'CAD');
- assert.equal(chooseOffer({...base,subscriptions:mixed.reverse(),billingCountry:'Canada'}).currency,'CAD');
+ assert.equal(chooseOffer({...base,subscriptions:mixed,billingCountry:'Canada'}).currency,'USD');
+ assert.equal(chooseOffer({...base,subscriptions:mixed.reverse(),billingCountry:'Canada'}).currency,'USD');
 });
-test('saved billing country is used without a subscription and before current IP',()=>{
- assert.equal(chooseOffer({...base,contact:{country:'United Kingdom'},req:{headers:{'cf-ipcountry':'CA'}}}).currency,'GBP');
- assert.equal(chooseOffer({...base,contact:{billing_profile:{country:'Canada'}}}).currency,'CAD');
+test('new subscription offer remains USD across billing countries and visitor locations',()=>{
+ assert.equal(chooseOffer({...base,contact:{country:'United Kingdom'},req:{headers:{'cf-ipcountry':'CA'}}}).currency,'USD');
+ assert.equal(chooseOffer({...base,contact:{billing_profile:{country:'Canada'}}}).currency,'USD');
 });
 test('saved acceptance or visitor location only supplies a missing billing preference',()=>{
  assert.equal(chooseOffer({...base,contact:{},sites:[{id:'site_a',metadata:{onboarding:{fees_policy:{currency:'KES'}}}}]}).currency,'KES');
- assert.equal(chooseOffer({...base,contact:{},req:{headers:{'cf-ipcountry':'CA'}}}).currency,'CAD');
+ assert.equal(chooseOffer({...base,contact:{},req:{headers:{'cf-ipcountry':'CA'}}}).currency,'USD');
  assert.equal(chooseOffer({...base,contact:{}}).currency,'USD');
 });
 test('owner resolver rejects foreign website before reading subscriptions',async()=>{
