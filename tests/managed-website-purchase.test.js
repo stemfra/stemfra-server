@@ -7,7 +7,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { createService, digest } = require('../lib/managedWebsitePurchase');
 function fixture(options = {}) {
-  const rows = new Map(), calls = { onboard: 0, mail: 0, reconcile: 0 };
+  const rows = new Map(), calls = { onboard: 0, mail: 0, reconcile: 0, attach: 0 };
   function from(table) {
     let filters = [], patch, insert, one = false;
     const q = {
@@ -33,7 +33,7 @@ function fixture(options = {}) {
     generateLink:async()=>({data:{user:{id:'owner'},properties:{email_otp:'123456'}},error:null})
   }}};
   const service=createService({db,core:{checkout:async()=>({checkoutId:'ch_test',url:'https://sandbox.whop.com/checkout/test'}),snapshot:async()=>snapshot},
-    provision:async(p)=>{calls.onboard++;if(options.failPrepare){options.failPrepare=false;throw Error('interrupted preparation');}Object.assign(rows.get(p.id),{state:'provisioning',site_id:'site'});return {site:{siteId:'site'}};},mail:async()=>{calls.mail++;return true;},saveBilling:async()=>{if(options.failBilling){options.failBilling=false;throw Error('temporary billing save failure');}},attach:async()=>{}});
+    provision:async(p)=>{calls.onboard++;if(options.failPrepare){options.failPrepare=false;throw Error('interrupted preparation');}Object.assign(rows.get(p.id),{state:'provisioning',site_id:'site'});return {site:{siteId:'site'}};},mail:async()=>{calls.mail++;return true;},saveBilling:async()=>{if(options.failBilling){options.failBilling=false;throw Error('temporary billing save failure');}},attach:async()=>{calls.attach++;if(options.failAttach){options.failAttach=false;throw Error('temporary attachment failure');}}});
   const paid=id=>({order_id:id,checkout_id:'ch_test',plan_id:'plan_kenya',currency:'KES',monthly_cents:3000000,
     business_type:'barbershops',paid:true,status:'active',period_end:new Date(Date.now()+86400000).toISOString(),customer_email:'owner@example.com',payment_id:'pay_test'});
   return {service,cfg,rows,calls,paid,setSnapshot:s=>snapshot=s};
@@ -185,4 +185,23 @@ test('Basic checks its purchased business type and Smart source before creating 
   assert.equal(correct.rows.get(p.id).selection.sourceSiteId,source);
   assert.equal(correct.calls.onboard,0);assert.equal(correct.calls.mail,0);
  }finally{if(old===undefined)delete process.env.WEBSITE_BASIC_SEED_SITE_IDS;else process.env.WEBSITE_BASIC_SEED_SITE_IDS=old;}
+});
+
+for (const sandbox of [true, false]) test(`purchase completion restores attachment in ${sandbox ? 'sandbox' : 'main'} mode and does not repeat completed work`, async () => {
+ const f=fixture();
+ const row={id:'completion',state:'paid',site_id:'site',sandbox,auth_user_id:'owner',snapshot:{paid:true,customer_email:'owner@example.com'}};
+ f.rows.set(row.id,row);
+ const user={id:'owner',email:'owner@example.com',email_confirmed_at:'now'};
+ await f.service.complete(row,user,{...f.cfg,sandbox},'Business');
+ await f.service.complete(row,user,{...f.cfg,sandbox},'Business');
+ assert.equal(f.calls.attach,1);assert.equal(row.state,'complete');assert.equal(f.calls.onboard,0);
+});
+test('attachment failure leaves purchase recoverable without provisioning another site', async () => {
+ const f=fixture({failAttach:true});
+ const row={id:'recovery',state:'paid',site_id:'site',sandbox:true,auth_user_id:'owner',snapshot:{paid:true,customer_email:'owner@example.com'}};
+ f.rows.set(row.id,row);const user={id:'owner',email:'owner@example.com',email_confirmed_at:'now'};
+ await assert.rejects(f.service.complete(row,user,f.cfg,'Business'),/temporary attachment failure/);
+ assert.notEqual(row.state,'complete');
+ await f.service.complete(row,user,f.cfg,'Business');
+ assert.equal(row.state,'complete');assert.equal(f.calls.onboard,0);assert.equal(f.calls.attach,2);
 });

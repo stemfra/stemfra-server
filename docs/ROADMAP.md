@@ -1,3 +1,7 @@
+## 2026-12-10 Local purchase-completion and CMS parity corrections
+
+Restored the normal purchase-completion callback and removed the accidental blanket attachment gate. Removed CMS chat mock and production preview fallback.158offline Server checks,10Platform checks, CMS typecheck and local browser preview passed. Relevant dev servers restarted with operational jobs disabled. Existing user holds preserved; no external transaction/domain mutation, commit, push or deploy. [Full local evidence](LOCAL_PARITY_RESTORE_2026-12-10.md).
+
 ## 2026-12-10 Production payment activation complete; current release f97db59
 
 Peter explicitly lifted the production holds and authorized activation of the accepted local payment functionality. Final workflow 48429859454 succeeded; public revision/source digest match local application source and private runtime equality/provider reads passed. Booking management, automatic policy-based cancellations/refunds, daily refund queue, saved-card setup and next-renewal subscription plan changes are enabled. Main mode and existing ownership/verification/collection/policy/funding checks are preserved. Signing secret configured; local ignored feature values aligned for next startup without restarting local jobs. 155 local checks passed. No payment, cancellation, refund, transfer, withdrawal or merchant account creation was submitted as a test.

@@ -49,7 +49,7 @@ test('card setup selects the configured mode and paid binding; its rollout gate 
 
 test('deployment maps new rollout settings with off defaults',()=>{
  const source=require('node:fs').readFileSync(require('node:path').join(__dirname,'../.github/workflows/deploy.yml'),'utf8');
- for(const key of ['WHOP_CARD_SETUP_ENABLED','WEBSITE_DOMAIN_ATTACHMENT_ENABLED','WHOP_WEBSITE_PLAN_CHANGES_ENABLED','WHOP_WEBSITE_PLAN_CHANGES_PRODUCTION']) {
+ for(const key of ['WHOP_CARD_SETUP_ENABLED','WHOP_WEBSITE_PLAN_CHANGES_ENABLED','WHOP_WEBSITE_PLAN_CHANGES_PRODUCTION']) {
    const declaration=source.split('\n').find(line=>line.startsWith(`      ${key}: `));
    assert.ok(declaration && (declaration.includes('"false"') || declaration.includes("|| 'false'")),key);
    assert.ok(require('../scripts/release/runtime-env.json').includes(key),key+' runtime binding');
