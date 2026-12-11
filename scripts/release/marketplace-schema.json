@@ -1,0 +1,42 @@
+[
+  {
+    "name": "marketplace_public_directory",
+    "version": "20261211095240",
+    "sourceHash": "83ac7d05e54f2797a70a65ab0c1e1243bcff2a2d7a3bf47d8320e33c0a8f70b4"
+  },
+  {
+    "name": "marketplace_contact_and_map",
+    "version": "20261211095254",
+    "sourceHash": "68337473fb0cbd552192f390874f1f6db06567041c981a8c067bc2e56fc83e6e"
+  },
+  {
+    "name": "marketplace_purchases",
+    "version": "20261211095303",
+    "sourceHash": "16407fb1fd1b592a34bfbf32e7cf9b692cd457aaf1646d650d69715a43b9b8aa"
+  },
+  {
+    "name": "marketplace_site_provision",
+    "version": "20261211095321",
+    "sourceHash": "31298b4c09cf00603668fb4e31ad7a7515488946926ce93551db1a95a05b9ffd"
+  },
+  {
+    "name": "marketplace_publication",
+    "version": "20261211095332",
+    "sourceHash": "f45d48c1b28ec4b2093473295253f2751870cb04d8b7455f0df2d4729d7341f6"
+  },
+  {
+    "name": "marketplace_basic_billing",
+    "version": "20261211095353",
+    "sourceHash": "578f833700915533eddef04ddfcc47b44a1ceff9e59ae2569029bc816a2d2c05"
+  },
+  {
+    "name": "marketplace_publication_owner_check",
+    "version": "20261211110305",
+    "sourceHash": "b544e16099ca399a684c76296b8913a59e76d6e9fee903429befc174af55f639"
+  },
+  {
+    "name": "marketplace_profile_host_boundary",
+    "version": "20261211111043",
+    "sourceHash": "16bc352a5697b1f4c37571545bcb8c3b5e2426a47f32debced277d4a3fa7dea8"
+  }
+]

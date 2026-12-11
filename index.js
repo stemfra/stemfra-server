@@ -1,4 +1,5 @@
 require('dotenv').config();
+require('./lib/runtimeEnvironment.cjs').load();
 require('./lib/whop/webhookInbox').start();
 
 const express          = require('express');

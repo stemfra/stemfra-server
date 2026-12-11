@@ -38,18 +38,19 @@ test('a claim purchase can be recovered only with its key in its own environment
   const pg = new PGlite();
   t.after(() => pg.close());
   await pg.exec('create role anon; create role authenticated; create role service_role bypassrls; create table sites(id uuid primary key);');
-  for (const file of ['20261104223516_marketplace_public_directory.sql', '20261120120000_marketplace_purchases.sql']) {
+  for (const file of ['20261211095240_marketplace_public_directory.sql', '20261211095303_marketplace_purchases.sql']) {
     await pg.exec(readFileSync(require.resolve('../supabase/migrations/' + file), 'utf8'));
   }
+  await pg.exec('alter table marketplace_purchases add column checkout_id text');
   const listing = await pg.query("insert into marketplace_listings(slug,name,category,city,country,source_label,source_license,source_approved,checked_at,reviewed_by,status) values ('sample-studio','Sample','Spa','London','GB','Test','Test',true,now(),gen_random_uuid(),'published') returning id");
   const db = database(pg);
   const previous = process.env.MARKETPLACE_CHECKOUT_ORIGIN;
-  process.env.MARKETPLACE_CHECKOUT_ORIGIN = 'http://localhost:5186';
+  process.env.MARKETPLACE_CHECKOUT_ORIGIN = 'https://marketplace.example.test';
   t.after(() => {
     if (previous === undefined) delete process.env.MARKETPLACE_CHECKOUT_ORIGIN;
     else process.env.MARKETPLACE_CHECKOUT_ORIGIN = previous;
   });
-  const cfg = { sandbox: true, account: 'biz_example', plans: { marketplace: { plan: 'plan_example', cents: 2000, currency: 'USD' } } };
+  const cfg = { sandbox: true, account: 'biz_example', client: { checkoutConfigurations: { create: async () => ({ id: 'ch_example', purchase_url: 'https://sandbox.whop.com/checkout/test' }) } }, plans: { marketplace: { plan: 'plan_example', cents: 2000, currency: 'USD' } } };
   const input = { product: OFFER.product, pricingVersion: OFFER.version, subscriptionCurrency: 'USD', country: 'GB',
     teamSize: '2-5', listingSlug: 'sample-studio', termsAccepted: true };
   await assert.rejects(purchase.start(db, cfg, input), /unavailable to claim/);
@@ -73,12 +74,14 @@ test('a claim purchase can be recovered only with its key in its own environment
   assert.equal(row.state, 'pending');
   assert.equal(row.selection.teamSize, '2-5');
   assert.notEqual(row.secret_hash, result.key);
-  assert.equal(result.embeddedCheckout.cardReturnUrl, 'http://localhost:5186/checkout?purchase=' + row.id);
+  assert.equal(result.embeddedCheckout.customCard.environment, 'sandbox');
+  assert.equal(result.embeddedCheckout.cardReturnUrl, 'https://marketplace.example.test/checkout?purchase=' + row.id);
   await assert.rejects(purchase.load(db, cfg, row.id, '0'.repeat(64)), /Purchase not found/);
   await assert.rejects(purchase.load(db, { ...cfg, sandbox: false }, row.id, result.key), /Purchase not found/);
-  const paid = { paid: true, product: 'marketplace', order_id: row.id, payment_id: 'pay_example',
+  const paid = { paid: true, status: 'active', customer_email: 'owner@example.test', period_end: '2099-01-01T00:00:00Z', product: 'website', plan_key: 'marketplace', order_id: row.id, payment_id: 'pay_example',
     plan_id: cfg.plans.marketplace.plan, monthly_cents: 2000, currency: 'USD' };
-  assert.equal(await purchase.receive(db, cfg, { ...paid, paid: false }), false);
+  assert.equal(await purchase.receive(db, cfg, { ...paid, paid: false, payment_id: null }), true);
+  await assert.rejects(purchase.receive(db,cfg,{...paid,status:'past_due'}),/Incomplete/);
   await assert.rejects(purchase.receive(db, cfg, { ...paid, plan_id: 'other' }), /binding mismatch/);
   assert.equal(await purchase.receive(db, cfg, paid), true);
   assert.equal(await purchase.receive(db, cfg, paid), true);
@@ -116,7 +119,7 @@ test('publishing attaches only the verified CRM listing and preserves the public
     create table contacts(id uuid primary key,auth_user_id uuid);
     create table sites(id uuid primary key,status text,owner_contact_id uuid,template_id uuid); create table templates(id uuid primary key,slug text,metadata jsonb);
     create table leads(id uuid primary key,source_detail text,email text);`);
-  for (const file of ['20261104223516_marketplace_public_directory.sql','20261120120000_marketplace_purchases.sql','20261120122000_marketplace_publication.sql']) {
+  for (const file of ['20261211095240_marketplace_public_directory.sql','20261211095303_marketplace_purchases.sql','20261211095332_marketplace_publication.sql']) {
     await pg.exec(readFileSync(require.resolve('../supabase/migrations/' + file), 'utf8'));
   }
   const uuid = require('node:crypto').randomUUID;
@@ -171,19 +174,34 @@ test('publishing attaches only the verified CRM listing and preserves the public
   assert.equal(await publishNew(),'attached');
   assert.equal(await publishNew(),'attached');
   assert.deepEqual((await pg.query('select name,category,city from marketplace_listings where site_id=$1',[newSite])).rows,[{name:'New studio',category:'Spa',city:'London'}]);
+  // Match hosted API permissions: service_role has no auth.users SELECT.
+  await pg.exec('grant usage on schema auth to service_role; grant select,update on sites to service_role; grant select on contacts,leads,site_pages,site_sections,site_services to service_role; set role service_role');
+  await assert.rejects(publishNew(),/permission denied/);
+  await pg.exec('reset role');
+  await pg.exec(readFileSync(require.resolve('../supabase/migrations/20261211110305_marketplace_publication_owner_check.sql'),'utf8'));
+  await pg.exec('set role service_role');
+  assert.equal(await publishNew(),'attached');
+  await assert.rejects(pg.query('select * from auth.users'),/permission denied/);
+  await pg.exec('reset role');
+  for(const role of ['anon','authenticated']){
+    await pg.exec('set role '+role);
+    await assert.rejects(publishNew(),/permission denied/);
+    await pg.exec('reset role');
+  }
+
 
 });
 
 test('new marketplace payments require the provider to confirm the approved plan terms', async () => {
   const verify = require('../lib/marketplaceCheckout').verifyMarketplacePlan;
-  const plan = { id: 'plan_example', account: { id:'biz_example' }, currency:'usd', billing_period:30,
+  const plan = { id: 'plan_example', account: { id:'biz_example' }, currency:'usd', plan_type:'renewal', billing_period:30,
     initial_price:0, renewal_price:20, initial_price_due:{amount:'20.00',currency:'usd'} };
   async function check(overrides) {
     return verify({ account:'biz_example', plans:{marketplace:{plan:plan.id}},
       client:{ plans:{ retrieve:async ({id}) => {assert.equal(id,plan.id); return {...plan,...overrides};} } } });
   }
   await check({});
-  for (const changed of [{account:{id:'other'}},{billing_period:365},{renewal_price:299},{initial_price:5},
+  for (const changed of [{account:{id:'other'}},{plan_type:'one_time'},{billing_period:365},{renewal_price:299},{initial_price:5},
     {trial_period_days:7},{initial_price_due:{amount:'0.00',currency:'usd'}},{currency:'cad'}]) {
     await assert.rejects(check(changed));
   }

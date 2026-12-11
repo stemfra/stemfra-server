@@ -5,7 +5,7 @@ const active = {provider:'whop',status:'active',currency:'USD',monthly_amount_ce
 test('Basic has no included custom domain; Standard and Business retain the allowance', () => {
   for (const key of ['managed_website_standard', 'managed_website_business'])
     assert.equal(domainAllowance({...active,metadata:{website_plan_key:key}},3000).included,true);
-  assert.equal(domainAllowance({...active,metadata:{website_plan_key:'managed_website_basic'}},3000).eligible,false);
+  for (const key of ['managed_website_basic','marketplace']) assert.equal(domainAllowance({...active,metadata:{website_plan_key:key}},3000).eligible,false);
 });
 test('included registration respects the $30 boundary and rejects unknown prices',()=>{
   for (const amount of [1,1500,3000]) assert.equal(domainAllowance(active,amount).included,true);

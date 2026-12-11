@@ -50,6 +50,16 @@ function check(env) {
   if(env.WHOP_ENABLED!=='true'||env.WHOP_WEBSITE_CUSTOM_PRODUCTION!=='true')missing.push('Custom website checkout configuration');
   try{const seeds=JSON.parse(env.WEBSITE_BASIC_SEED_SITE_IDS);for(const vertical of ['barbershops','salons','massage','spa'])if(!/^[0-9a-f-]{36}$/i.test(seeds[vertical]||''))throw Error();}catch{missing.push('WEBSITE_BASIC_SEED_SITE_IDS (four supported verticals required)')}
  }
+ if(env.MARKETPLACE_PURCHASE_ENABLED==='true'){
+  if(env.WHOP_ENABLED!=='true')missing.push('WHOP_ENABLED (Marketplace billing dependency)');
+  for(const key of ['WHOP_PLAN_MARKETPLACE','MARKETPLACE_SMART_SEED_SITE_ID','MARKETPLACE_CHECKOUT_ORIGIN'])need(key);
+  if(!/^plan_[A-Za-z0-9]+$/.test(env.WHOP_PLAN_MARKETPLACE||''))missing.push('WHOP_PLAN_MARKETPLACE (dedicated plan required)');
+  if(!/^[a-f0-9-]{36}$/i.test(env.MARKETPLACE_SMART_SEED_SITE_ID||''))missing.push('MARKETPLACE_SMART_SEED_SITE_ID (UUID required)');
+  try{const u=new URL(env.MARKETPLACE_CHECKOUT_ORIGIN);if(u.protocol!=='https:'||/^(localhost|127\.|\[::1\])/.test(u.hostname)||u.username||u.password||u.pathname!=='/'||u.search||u.hash)throw Error();}catch{missing.push('MARKETPLACE_CHECKOUT_ORIGIN (public HTTPS origin required)')}
+ }
+ if(env.MARKETPLACE_ENABLED==='true'&&env.WHOP_TENANT_CHECKOUT_ENABLED==='true'){
+  if(!(env.WHOP_TENANT_RETURN_ORIGINS||'').split(',').includes(env.MARKETPLACE_CHECKOUT_ORIGIN))missing.push('WHOP_TENANT_RETURN_ORIGINS (Marketplace checkout origin required)');
+ }
  if(env.EMAIL_PROVIDER==='resend')need('RESEND_API_KEY');
  if(missing.length)throw Error('Release configuration incomplete: '+[...new Set(missing)].join(', '));
 }

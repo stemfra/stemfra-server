@@ -16,6 +16,7 @@ const SUBJECT_TO_SERVICE = {
   'Managed websites': 'website',
   'Custom software': 'custom_build',
   'Stemfra AI': 'ai_automation',
+  'Marketplace':               'general',
   'General':                   'general',
   'Barbershops website':       'website',
   'Beauty Salons website':     'website',

@@ -10,7 +10,9 @@ test('new website prices and AI entitlements are distinct while existing subscri
   assert.equal(planFor('managed_website_basic').smart, true);
   for (const key of ['managed_website', 'managed_website_gbp', 'managed_website_private_test'])
     assert.equal(planFor(key).name, 'Business');
-  assert.equal(planFor('marketplace'), null);
+  assert.equal(planFor('marketplace').name, 'Marketplace');
+  assert.equal(planFor('marketplace').cents, 2000);
+  assert.equal(planFor('marketplace').frontdesk, false);
   assert.throws(() => offer('toString'), /Choose an available/);
 });
 

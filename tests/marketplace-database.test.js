@@ -2,8 +2,8 @@ const {test}=require('node:test');const assert=require('node:assert/strict');con
 test('directory migration enforces publication, booking and private request boundaries',async()=>{
  const db=new PGlite();try{
  await db.exec('create role anon;create role authenticated;create role service_role bypassrls;create table sites(id uuid primary key);');
- await db.exec(fs.readFileSync(path.join(__dirname,'../supabase/migrations/20261104223516_marketplace_public_directory.sql'),'utf8'));
- await db.exec(fs.readFileSync(path.join(__dirname,'../supabase/migrations/20261120100000_marketplace_contact_and_map.sql'),'utf8'));
+ await db.exec(fs.readFileSync(path.join(__dirname,'../supabase/migrations/20261211095240_marketplace_public_directory.sql'),'utf8'));
+ await db.exec(fs.readFileSync(path.join(__dirname,'../supabase/migrations/20261211095254_marketplace_contact_and_map.sql'),'utf8'));
  const insert="insert into marketplace_listings(slug,name,category,source_label,source_license,checked_at) values ('example-room','Example room','Beauty salons','Test fixture','Test only',now()) returning id";
  const id=(await db.query(insert)).rows[0].id;
  await assert.rejects(db.query("update marketplace_listings set status='published' where id=$1",[id]),/check constraint/);

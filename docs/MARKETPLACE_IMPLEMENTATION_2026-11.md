@@ -1,3 +1,11 @@
+## Current update: 11 December2026
+
+The pending Marketplace prerequisites are now applied and the hidden USD20/month Whop plan is configured in sandbox and main. Peter named the plan Marketplace, while keeping Basic capabilities and the exact shared CMS/booking content. Real local API/cart and automated checks passed; no transaction, push or deployment. [Current configuration evidence and remaining scope](MARKETPLACE_CONFIGURATION_2026-12-11.md). Earlier pending statements below are historical.
+
+## 11 December 2026 update
+
+Peter approved Marketplace as Basic at USD20/month, including the existing CMS and tenant online-payment flows. This supersedes the older reservation-only restriction below. Local implementation and isolated acceptance are complete; no hosted migration, provider configuration or release was performed. [Current implementation and prerequisites](MARKETPLACE_BASIC_2026-12-11.md).
+
 ## 2026-11-21 Marketplace handoff and Branded card test
 
 Marketplace claim and new-business checkout passed isolated tests. Browser acceptance reached the US$20 cart. Full payment, email, authenticated CMS setup and publication remain pending a dedicated sandbox plan and Smart seed. Hosted marketplace database changes remain on hold.
@@ -25,7 +33,7 @@ Confirm exact route paths in source before scripting. No credential should be pl
 
 ## Database and sourcing
 
-Pending migration: `supabase/migrations/20261104223516_marketplace_public_directory.sql`. Generated using the CLI and tested in isolated PGlite, not applied remotely. Creates marketplace_listings and private marketplace_requests, category/publication/booking constraints, indexes, cooldown trigger, RLS and service_role-only table access. No seeds. Site deletion cascades its linked listing/requests; retain required audit records separately before destructive operations. Review data retention and operator policy before launch.
+Pending migration: `supabase/migrations/20261211095240_marketplace_public_directory.sql`. Generated using the CLI and tested in isolated PGlite, not applied remotely. Creates marketplace_listings and private marketplace_requests, category/publication/booking constraints, indexes, cooldown trigger, RLS and service_role-only table access. No seeds. Site deletion cascades its linked listing/requests; retain required audit records separately before destructive operations. Review data retention and operator policy before launch.
 
 Before applying: verify the existing server/platform Supabase target and current schema/migration history; coordinate shared DB changes with Peter and the AI session. Preserve AI project separation. Review the migration diff, take the established backup and use the documented migration workflow. After application, run owner/staff/public negative and positive read/write checks against controlled test records before enabling.
 

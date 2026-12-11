@@ -9,7 +9,7 @@ async function start(){
  const exists=await pg.query("select to_regclass('public.marketplace_listings') as name");
  if(!exists.rows[0].name){
   await pg.exec('create role anon;create role authenticated;create role service_role bypassrls;create table sites(id uuid primary key);');
-  for(const filename of ['20261104223516_marketplace_public_directory.sql','20261120100000_marketplace_contact_and_map.sql'])await pg.exec(fs.readFileSync(path.join(__dirname,'../supabase/migrations',filename),'utf8'));
+  for(const filename of ['20261211095240_marketplace_public_directory.sql','20261211095254_marketplace_contact_and_map.sql'])await pg.exec(fs.readFileSync(path.join(__dirname,'../supabase/migrations',filename),'utf8'));
   if(process.env.MARKETPLACE_TEST_PROSPECTS_FILE){
    const {hoursFromGoogle}=require('../lib/googlePlacesFinder');
    const rows=JSON.parse(fs.readFileSync(process.env.MARKETPLACE_TEST_PROSPECTS_FILE,'utf8'));

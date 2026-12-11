@@ -104,11 +104,14 @@ test('marketplace subscriptions verify the dedicated plan and exact USD monthly 
   f.payment.total.amount = '27.00';
   const event = { type: 'payment.succeeded', data: { id: f.payment.id } };
   const paid = await core.snapshot(cfg, event);
-  assert.equal(paid.product, 'marketplace');
+  assert.equal(paid.product, 'website');
   assert.equal(paid.line_items[0].label, 'Marketplace subscription');
   assert.equal(paid.monthly_cents, 2000);
   f.payment.subtotal.amount = '19.00';
   await assert.rejects(core.snapshot(cfg, event), /price_mismatch/);
+  f.payment.subtotal.amount = '20.00';
   f.member.metadata.stemfra_product = 'website';
+  assert.equal((await core.snapshot(cfg, event)).plan_key, 'marketplace');
+  f.member.metadata.stemfra_product = 'ai';
   await assert.rejects(core.snapshot(cfg, event), /product_mismatch/);
 });

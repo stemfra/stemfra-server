@@ -13,7 +13,13 @@ function payload(env){
  if(!/^[a-f0-9]{40}$/.test(env.GITHUB_SHA||''))throw Error('Set GITHUB_SHA');
  if(!/^[\w.-]+\/[\w.-]+$/.test(env.GITHUB_REPOSITORY||''))throw Error('Set GITHUB_REPOSITORY');
  if(env.GITHUB_SERVER_URL!=='https://github.com')throw Error('Set GITHUB_SERVER_URL');
- const environment=serializeEnvironment(env);
+ let environment=serializeEnvironment(env);
+ if(environment.length>8192){
+  const {pack,carrier}=require('../../lib/runtimeEnvironment.cjs');
+  const external=['COMPOSE_PROJECT_NAME','API_HOST'];
+  const values=Object.fromEntries(keys.filter(k=>!external.includes(k)&&env[k]!==undefined&&env[k]!==null&&String(env[k])!=='').map(k=>[k,String(env[k])]));
+  environment=serializeEnvironment({...env,[carrier]:pack(values)},[...external,carrier]);
+ }
  if(environment.length>8192)throw Error('Hostinger environment exceeds its 8192-character limit. No deployment requested.');
  return {project_name:'stemfra-server',content:`${env.GITHUB_SERVER_URL}/${env.GITHUB_REPOSITORY}/blob/${env.GITHUB_SHA}/docker-compose.yml`,environment};
 }

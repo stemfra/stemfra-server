@@ -22,12 +22,14 @@ async function getReadiness(req, res) {
       evaluateCompleteness(siteId),
       getBillingStatus(siteId),
     ]);
+    const profileOnly = require('../../lib/marketplaceProfile').isMarketplaceOnly(site);
+    const address = profileOnly ? await require('../../lib/marketplaceProfile').profileAddress(supabase,site) : null;
     res.json({
-      ...completeness,
+      ...completeness, profileOnly,
       billing,
       subdomain: site.subdomain,
       customDomain: site.custom_domain || null,
-      liveUrl: `https://${site.subdomain}.${ZONE}`,
+      liveUrl: address?.liveUrl || `https://${site.subdomain}.${ZONE}`,
     });
   } catch (err) {
     res.status(500).json({ error: err.message });

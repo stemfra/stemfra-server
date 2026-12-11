@@ -23,3 +23,13 @@ test('Basic provisioning excludes seed reviews while preserving service and owne
  assert.equal(committed.p_rows.find(row=>row.table==='site_team_members').records.length,1);
  assert.equal(fixtureRows()[0].records.length,1);
 });
+
+test('Marketplace provisioning inherits Basic cleanup and excludes Front Desk',async t=>{
+ const before=process.env.MARKETPLACE_SMART_SEED_SITE_ID;process.env.MARKETPLACE_SMART_SEED_SITE_ID='source';
+ t.after(()=>{if(before===undefined)delete process.env.MARKETPLACE_SMART_SEED_SITE_ID;else process.env.MARKETPLACE_SMART_SEED_SITE_ID=before;});
+ await provision({...purchase('marketplace'),monthly_cents:2000},{id:'user',email:'test@example.com'},'New shop','marketplace');
+ assert.equal(committed.p_rows.some(row=>row.table==='site_testimonials'),false);
+ assert.equal(committed.p_rows.find(row=>row.table==='site_theme_settings').records[0].metadata.frontdesk_enabled,false);
+ const acceptance=committed.p_rows.find(row=>row.table==='legal_acceptances').records[0].metadata;
+ assert.equal(acceptance.plan_name,'Marketplace');assert.equal(acceptance.monthly_amount_cents,2000);
+});

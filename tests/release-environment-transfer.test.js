@@ -9,8 +9,7 @@ test('configuration readback waits for the accepted asynchronous update using re
 });
 test('runtime whitelist matches the canonical workflow environment',()=>{
  const text=fs.readFileSync(path.join(__dirname,'../.github/workflows/deploy.yml'),'utf8');
- // Webhook ID is provider preflight metadata, not consumed by the running API.
- const declared=[...text.matchAll(/^      ([A-Z][A-Z0-9_]*):/gm)].map(m=>m[1]).filter(key=>key!=='WHOP_TENANT_WEBHOOK_ID');
+ const declared=[...text.matchAll(/^      ([A-Z][A-Z0-9_]*):/gm)].map(m=>m[1]);
  assert.deepEqual(require('../scripts/release/runtime-env.json'),declared);
 });
 test('transfer encodes quotes and shell syntax as literal environment data',()=>{
@@ -26,5 +25,16 @@ test('deployment is pinned to the exact approved commit and excludes tooling cre
  assert.equal(body.content,`https://github.com/stemfra/stemfra-server/blob/${env.GITHUB_SHA}/docker-compose.yml`);
  assert.ok(!body.environment.includes('private-'));
  assert.throws(()=>payload({...env,GITHUB_SHA:'main'}),/GITHUB_SHA/);
- assert.throws(()=>payload({...env,WEBSITE_BASIC_SEED_SITE_IDS:'x'.repeat(8193)}),/8192-character/);
+ assert.throws(()=>payload({...env,WEBSITE_BASIC_SEED_SITE_IDS:require('node:crypto').randomBytes(10000).toString('base64')}),/8192-character/);
+});
+
+test('compact transport restores every literal runtime value and rejects conflicts',()=>{
+ const {load,carrier}=require('../lib/runtimeEnvironment.cjs');
+ const source={GITHUB_SERVER_URL:'https://github.com',GITHUB_REPOSITORY:'stemfra/stemfra-server',GITHUB_SHA:'a'.repeat(40),COMPOSE_PROJECT_NAME:'stemfra-server',API_HOST:'api.example.test',WEBSITE_BASIC_SEED_SITE_IDS:JSON.stringify({literal:'$HOME `test` \n'.repeat(700)}),MARKETPLACE_ENABLED:'true',WHOP_TENANT_WEBHOOK_ID:'hook_fixture'};
+ const text=payload(source).environment;assert.ok(text.length<8192);assert.ok(text.includes(carrier));
+ const restored=Object.fromEntries(text.split('\n').map(l=>{const i=l.indexOf('=');return [l.slice(0,i),l.slice(i+1)]}));load(restored);
+ for(const key of ['WEBSITE_BASIC_SEED_SITE_IDS','MARKETPLACE_ENABLED','API_HOST','WHOP_TENANT_WEBHOOK_ID'])assert.equal(restored[key],source[key]);
+ assert.throws(()=>load({[carrier]:'invalid'}),/Invalid/);
+ const packed=payload(source).environment.split('\n').find(l=>l.startsWith(carrier+'=')).slice(carrier.length+1);
+ assert.throws(()=>load({[carrier]:packed,MARKETPLACE_ENABLED:'false'}),/Conflicting/);
 });

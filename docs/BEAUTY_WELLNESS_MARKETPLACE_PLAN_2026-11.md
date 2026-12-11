@@ -1,3 +1,15 @@
+## 11 December 2026 clarification
+
+Marketplace at USD20/month provides only a profile under the Marketplace's `/business/:slug` route. It reuses Basic's CMS and payment/booking flows, but does not include a separate website, tenant subdomain or domain-management capability. The dedicated Basic website remains USD50/month. See [local implementation and acceptance](MARKETPLACE_PROFILE_ONBOARDING_2026-12-11.md). Earlier broad hosted-subdomain wording applies to standalone website plans, not Marketplace-only profiles.
+
+## Current update: 11 December2026
+
+The pending Marketplace prerequisites are now applied and the hidden USD20/month Whop plan is configured in sandbox and main. Peter named the plan Marketplace, while keeping Basic capabilities and the exact shared CMS/booking content. Real local API/cart and automated checks passed; no transaction, push or deployment. [Current configuration evidence and remaining scope](MARKETPLACE_CONFIGURATION_2026-12-11.md). Earlier pending statements below are historical.
+
+## 11 December 2026 update
+
+Peter approved Marketplace as Basic at USD20/month, including the existing CMS and tenant online-payment flows. This supersedes the older reservation-only restriction below. Local implementation and isolated acceptance are complete; no hosted migration, provider configuration or release was performed. [Current implementation and prerequisites](MARKETPLACE_BASIC_2026-12-11.md).
+
 # Beauty and wellness marketplace: product and delivery plan
 
 ## Future StemfraPay policy
@@ -89,9 +101,9 @@ Search needs category/location relevance, transparent bookable versus directory 
 
 Whop can support the different business products, but product/plan identifiers, environment, entitlements and webhook routing stay explicit. Reuse trusted server-side mapping and existing idempotent purchase/recovery behavior. Define metadata for business/location, product family, plan, brand and environment; do not authorize ownership or price from client metadata. Brand determines receipt/return context, not which tenant receives entitlement.
 
-Avoid duplicate subscriptions when a business upgrades. Test failed/canceled checkout, delayed/replayed webhook, renewals, failed renewal, cancellation, reactivation, refunds and interrupted setup with approved existing fixtures where possible. Marketplace customers book online and pay the business directly at the appointment. The marketplace does not collect card details, take deposits or process appointment payments on behalf of tenants. Tenant online checkout settings are excluded from marketplace profiles, and the shared booking form submits a reservation only. Package and gift purchase prompts are hidden on marketplace profiles. Business software subscriptions and standalone website settings are unchanged.
+Avoid duplicate subscriptions when a business upgrades. Test failed/canceled checkout, delayed/replayed webhook, renewals, failed renewal, cancellation, reactivation, refunds and interrupted setup with approved existing fixtures where possible. Marketplace profiles use Basic's shared booking and tenant payment flows. Customers may pay online through provider-controlled card fields or at the venue, according to the business's collection settings. Each business connects and verifies its own payment account through the shared CMS. Package and gift purchase prompts are hidden on marketplace profiles. Business software subscriptions and standalone website settings are unchanged.
 
-A default hosted subdomain is included; decide whether new-brand Smart Sites use that brand's domain or Stemfra's domain. Optional custom-domain purchases are separately quoted with exact total and renewal terms, explicitly authorized before charging a saved card, then registered after confirmed payment. No price cap was agreed. Define failed registration/refund, renewal, expiry, transfer, ownership and existing-domain connection. Do not register or charge under this plan.
+The Marketplace plan publishes only a profile at `/business/:slug`; it includes no standalone website, tenant subdomain or custom-domain attachment. Dedicated Basic websites remain separate. The following domain-purchase considerations apply only to separate website products. Optional custom-domain purchases are separately quoted with exact total and renewal terms, explicitly authorized before charging a saved card, then registered after confirmed payment. No price cap was agreed. Define failed registration/refund, renewal, expiry, transfer, ownership and existing-domain connection. Do not register or charge under this plan.
 
 ## Delivery sequence and acceptance gates
 

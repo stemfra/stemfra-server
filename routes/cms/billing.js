@@ -141,7 +141,7 @@ router.get('/website-plan-change', requireCmsAuth, async(req,res)=>{
  try{const siteId=req.query.siteId;if(typeof siteId!=='string'||!await require('../../middleware/cmsAuth').verifySiteOwnership(req.cmsUser.id,siteId))return res.status(403).json({error:'Not your site'});
  const service=require('../../lib/whop/websitePlanChanges').runtime(),sub=await service.load(siteId);
  const cards=(await require('../../lib/whop/savedCards').ownerCards(req.cmsUser.id,siteId)).cards;
- res.json({change:sub?.metadata?.website_plan_change||null,effectiveAt:sub?.current_period_end,cards:cards.map(c=>({id:c.id,brand:c.brand,last4:c.last4}))});
+ res.json({plans:Object.keys(require('../../lib/websitePlans').PLANS).map(tier=>{const p=require('../../lib/websitePlans').offer(tier,sub);return {tier,name:p.name,currency:p.currency,monthlyCents:p.cents};}),change:sub?.metadata?.website_plan_change||null,effectiveAt:sub?.current_period_end,cards:cards.map(c=>({id:c.id,brand:c.brand,last4:c.last4}))});
  }catch(e){res.status(e.status||503).json({error:e.message});}
 });
 router.post('/website-plan-change', requireCmsAuth, async(req,res)=>{

@@ -168,13 +168,17 @@ test('CMS regional prices bind currency and preserve provider financial history'
  }finally{await db.close();}
 });
 
-for (const [tier, cents] of [['basic',5000],['standard',19900],['business',29900]]) test(`${tier} paid reconciliation preserves amount, plan identity and receipt replay safety`, async () => {
+for (const [tier, cents] of [['basic',5000],['standard',19900],['business',29900],['marketplace',2000]]) test(`${tier} paid reconciliation preserves amount, plan identity and receipt replay safety`, async () => {
  const f=await setup(false);
  try {
   await f.db.exec('create schema auth; create table auth.users(id uuid primary key)');
   await f.db.exec(fs.readFileSync(path.join(__dirname,'../docs/migrations/20261103_managed_website_catalogue.sql'),'utf8'));
   await f.db.exec(fs.readFileSync(path.join(__dirname,'../docs/migrations/20261203_website_plan_tiers.sql'),'utf8'));
-  const key=`managed_website_${tier}`;
+  if(tier==='marketplace') {
+    await f.db.exec('create table marketplace_purchases(id uuid,checkout_id text); create table templates(id uuid,slug text,metadata jsonb); alter table sites add column template_id uuid');
+    await f.db.exec(fs.readFileSync(path.join(__dirname,'../supabase/migrations/20261211095353_marketplace_basic_billing.sql'),'utf8'));
+  }
+  const key=tier==='marketplace'?'marketplace':`managed_website_${tier}`;
   await f.db.query('update public.whop_checkout_intents set plan_key=$1',[key]);
   const snapshot={...f.snapshot,plan_key:key,monthly_cents:cents,amount_cents:cents,line_items:[{label:tier,cents}]};
   await assert.rejects(f.apply('wrong-price',{...snapshot,monthly_cents:cents+1}),/subscription_price_mismatch/);
@@ -182,8 +186,18 @@ for (const [tier, cents] of [['basic',5000],['standard',19900],['business',29900
   const sub=(await f.db.query('select * from subscriptions')).rows[0];
   assert.equal(sub.monthly_amount_cents,cents);
   assert.equal(sub.metadata.website_plan_key,key);
-  assert.equal(sub.metadata.plan_label,tier[0].toUpperCase()+tier.slice(1));
+  assert.equal(sub.metadata.plan_label,tier==='marketplace'?'Marketplace':tier[0].toUpperCase()+tier.slice(1));
+  if(tier==='marketplace') assert.equal(sub.metadata.acquisition_product,'marketplace');
   assert.equal((await f.db.query('select count(*)::int as n from billing_charges')).rows[0].n,1);
   assert.equal((await f.db.query("select count(*)::int as n from managed_website_prices where sandbox and active")).rows[0].n,4);
+  if(tier==='marketplace'){
+   const renewal={...snapshot,payment_id:'pay_marketplace_renewal',updated_at:new Date(Date.now()+1000).toISOString()};
+   await f.apply('renewal',renewal);await f.apply('renewal-redelivery',renewal);
+   assert.equal((await f.db.query('select count(*)::int as n from billing_charges')).rows[0].n,2);
+   await f.apply('cancel-renewal',{...renewal,paid:false,payment_id:null,cancel_at_period_end:true,updated_at:new Date(Date.now()+2000).toISOString()});
+   const canceled=(await f.db.query('select * from subscriptions')).rows[0];
+   assert.equal(canceled.cancel_at_period_end,true);assert.equal(canceled.metadata.acquisition_product,'marketplace');assert.equal(canceled.monthly_amount_cents,2000);
+   assert.ok(canceled.current_period_end);
+  }
  } finally {await f.db.close();}
 });

@@ -60,7 +60,7 @@ test('marketplace provisioning requires a Smart template and reuses the purchase
   const f = await fixture();
   try {
     await f.db.exec('create table marketplace_listings(id uuid primary key); create table templates(id uuid primary key,slug text,metadata jsonb)');
-    for (const file of ['20261120120000_marketplace_purchases.sql','20261120121000_marketplace_site_provision.sql','20261120122000_marketplace_publication.sql']) {
+    for (const file of ['20261211095303_marketplace_purchases.sql','20261211095321_marketplace_site_provision.sql','20261211095332_marketplace_publication.sql']) {
       await f.db.exec(fs.readFileSync(path.join(__dirname, '../supabase/migrations', file), 'utf8'));
     }
     await f.db.query("insert into templates select template_id,'branded','{}' from sites where id=$1", [f.source]);

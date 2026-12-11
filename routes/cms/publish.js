@@ -5,6 +5,25 @@ const { getReadiness, publish, unpublish, billingCheckout, requestPublishInvoice
 
 // All auth-gated + ownership-checked in the controller.
 router.get('/readiness/:siteId', requireCmsAuth, getReadiness);
+router.get('/marketplace-preview/:siteId', requireCmsAuth, async(req,res)=>{
+  res.set('Cache-Control','no-store');
+  try {
+    const db=require('../../config/supabase');
+    const site=await require('../../middleware/cmsAuth').verifySiteOwnership(req.cmsUser.id,req.params.siteId);
+    if(!site)return res.status(403).json({error:'Not your business.'});
+    if(!require('../../lib/marketplaceProfile').isMarketplaceOnly(site))return res.sendStatus(404);
+    const {data:purchase,error}=await db.from('marketplace_purchases').select('listing_category,listing_id').eq('site_id',site.id).eq('state','complete').maybeSingle();
+    if(error||!purchase)throw Error('Profile unavailable.');
+    const address=await require('../../lib/marketplaceProfile').profileAddress(db,site);
+    let row={id:site.id,site_id:site.id,slug:address.slug,claimed:true,booking_enabled:false,name:'',category:purchase.listing_category,city:'',country:''};
+    if(purchase.listing_id){const r=await db.from('marketplace_listings').select('*').eq('id',purchase.listing_id).single();if(r.error)throw r.error;row={...r.data,booking_enabled:false};}
+    const hydrated=await require('../../lib/marketplaceSite').hydrateMarketplaceSite(db,row,{preview:true});
+    if(!hydrated)return res.sendStatus(404);
+    hydrated.name=hydrated.profile.business.name || site.subdomain;
+    res.json({listing:require('../../lib/marketplace').publicListing(hydrated)});
+  }catch{res.status(503).json({error:'Could not load your profile preview.'});}
+});
+
 router.get('/sample-status/:siteId', requireCmsAuth, getSampleStatus);
 router.get('/quality/:siteId', requireCmsAuth, getQuality);
 router.post('/publish', requireCmsAuth, publish);
