@@ -24,7 +24,7 @@ async function setup(ai){
  const credits=fs.readFileSync(path.join(root,'stemfra_ai/db/migrations/0021_credits.sql'),'utf8');
  await db.exec(credits.slice(credits.indexOf('create or replace function stemfra_ai.grant_credits('),credits.indexOf('-- ─── charge_credits')));
  }
- await db.exec(fs.readFileSync(path.join(root,ai?'stemfra_ai/db/migrations/0027_whop_billing.sql':'stemfra_server/docs/migrations/whop_billing_v1.sql'),'utf8'));
+ await db.exec(fs.readFileSync((ai?path.join(root,'stemfra_ai/db/migrations/0027_whop_billing.sql'):path.join(__dirname,'../docs/migrations/whop_billing_v1.sql')),'utf8'));
  if(!ai){
  await db.exec(`alter table public.billing_charges add column due_date date;
  create table public.contacts(id uuid primary key,first_name text,last_name text,country text,state text,email text,billing_profile jsonb);
@@ -32,12 +32,12 @@ async function setup(ai){
  alter table public.sites add column owner_contact_id uuid,add column company_id uuid;
  insert into public.contacts values('${user}','Test','Owner','United States','NY','owner@example.test','{"line1":"Original Street","city":"New York","postal_code":"10001"}');
  update public.sites set owner_contact_id='${user}';`);
- await db.exec(fs.readFileSync(path.join(root,'stemfra_server/docs/migrations/20261102145423_whop_invoice_snapshots.sql'),'utf8'));
- await db.exec(fs.readFileSync(path.join(root,'stemfra_server/docs/migrations/20261102163000_whop_saved_cards.sql'),'utf8'));
+ await db.exec(fs.readFileSync(path.join(__dirname,'../docs/migrations/20261102145423_whop_invoice_snapshots.sql'),'utf8'));
+ await db.exec(fs.readFileSync(path.join(__dirname,'../docs/migrations/20261102163000_whop_saved_cards.sql'),'utf8'));
  await db.exec(`alter table public.sites add column status text default 'live',add column metadata jsonb default '{"is_test":true}',add column deleted_at timestamptz;`);
- await db.exec(fs.readFileSync(path.join(root,'stemfra_server/docs/migrations/20261102_whop_access_lifecycle.sql'),'utf8'));
+ await db.exec(fs.readFileSync(path.join(__dirname,'../docs/migrations/20261102_whop_access_lifecycle.sql'),'utf8'));
  }
- if(!ai){await db.exec('create table public.whop_webhook_inbox(id uuid primary key)');await db.exec(fs.readFileSync(path.join(root,'stemfra_server/docs/migrations/20261102200000_whop_regional_prices.sql'),'utf8'));await db.exec(fs.readFileSync(path.join(root,'stemfra_server/docs/migrations/20261102201000_whop_financial_state.sql'),'utf8'));}
+ if(!ai){await db.exec('create table public.whop_webhook_inbox(id uuid primary key)');await db.exec(fs.readFileSync(path.join(__dirname,'../docs/migrations/20261102200000_whop_regional_prices.sql'),'utf8'));await db.exec(fs.readFileSync(path.join(__dirname,'../docs/migrations/20261102201000_whop_financial_state.sql'),'utf8'));}
  const key=ai?'launch_starter':'managed_website';const product=ai?'ai':'website';
  const prep=await db.query(`select ${s}.whop_prepare_checkout($1,$2,$3,'plan_test',$4,true,'owner@example.test') as i`,[tenant,user,key,product]);
  const i=prep.rows[0].i;
