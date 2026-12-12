@@ -1,3 +1,7 @@
+## 2026-12-12 Concierge catalogue and product-routing corrections
+
+Local marketing/Websites/Server chat updates reconcile website tiers, monthly-only AI cards, Marketplace coverage, scope-based Custom Software pricing, subscription-versus-booking billing guidance and configured product links.210Server release checks, both production-configured frontend builds and local browser checks passed. Existing design, SMS/voice and activation gates preserved; no push/deploy. See CONCIERGE_REFRESH_2026-10-26.md latest addendum and workspace handoff.
+
 ## 2026-12-12 Dashboard section editors
 
 Platform CMS local edit flow now reuses four setup cards within normal dashboard chrome, with separate sidebar links and Save actions that stay on each section. Initial onboarding/publishing/activation gates preserved. CMS typecheck, five tests, production bundle and Marketplace browser checks passed; Basic-specific browser verification remains open. No push/deploy, SMS unchanged. See workspace handoff.

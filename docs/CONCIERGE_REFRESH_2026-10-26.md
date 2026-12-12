@@ -1,3 +1,9 @@
+## 12 December 2026 correction (supersedes offer facts below)
+
+Local shared chat knowledge now derives Basic/Standard/Business50/199/299 and Marketplace20from billing definitions. AI100/200/300monthlycards fixed; unsupported annual renderer removed. Product-aware surface/page context, policy-backed billing answers, scope-based Custom Software pricing and environment-resolved cross-product links are implemented in marketing/Websites. Website subscription fees, customer payments/refunds and Marketplace listing entitlements stay separate. Next-renewal plan changes do not imply immediate activation. Existing voice knowledge/hold unchanged. Marketplace lead interest is recorded in notes using existing General CRM classification; no schema change or test lead submission.
+
+Seven focused Server tests,210offline release checks, marketing32-route and Websites99-route production-configured builds passed. Browser-verified both localhost concierges: four products, website tiers/inclusions, monthly AI cards, Marketplace/Basic distinction, billing/CMS/policy links and Custom Software cross-site pricing destination. Frontend link tests are now in normal builds and concierge Server tests in release CI. New public Websites VITE_MARKETING_URL/VITE_MARKETPLACE_URL are validated, templated and mapped in its workflow; ignored local values point to localhost. No push/deploy, SMS/voice/payment/provider/activation changes. Workspace handoff and docs/CONCIERGE_AUDIT_2026-12-12.md hold detailed evidence.
+
 # Concierge refresh and assistant review, 26 October 2026
 
 ## Implemented locally

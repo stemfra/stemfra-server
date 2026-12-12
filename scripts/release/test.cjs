@@ -1,7 +1,7 @@
 const {spawnSync}=require('node:child_process');
 const path=require('node:path');
 const files=[
-'environment-parity','checkout-origins','managed-website-purchase','managed-website-catalogue',
+'concierge-offer','concierge-controller','environment-parity','checkout-origins','managed-website-purchase','managed-website-catalogue',
 'marketplace-purchase','marketplace-database','marketplace-basic','marketplace-profile','marketplace-plan-setup','whop-local-return','domainAllowance','website-plans','basic-provision-reviews','website-plan-changes',
 'owner-subscription-offer','whop-core','whop-api-version','whop-saved-cards','whop-cms-card-checkout','purchase-card-expiry',
 'frontdesk-checkout-handoff','booking-management-token','booking-management-routes','automatic-cancellation-refund',

@@ -9,7 +9,7 @@ const supabase = require('../config/supabase');
 const { DateTime } = require('luxon');
 const { buildConciergeContext } = require('../lib/conciergeContext');
 const conciergeBrain = require('../lib/conciergeBrain');
-const { buildAiPlanResponse } = require('../lib/conciergePresentation');
+const { buildAiPlanResponse, buildWebsitePlanResponse, buildMarketplaceResponse, guideResponse } = require('../lib/conciergePresentation');
 const { clientIp } = require('../lib/clientIp');
 const agentBudget = require('../lib/agentBudget');
 
@@ -22,7 +22,7 @@ const EMAIL_RE = /^\S+@\S+\.\S+$/;
 // CTA buttons the agent may surface (keys → server-controlled label + internal path,
 // so the model can't inject arbitrary URLs).
 const CTA_LINKS = buildConciergeContext().links;
-const CTA_LABELS = { websites: 'Explore websites', ai: 'Explore Stemfra AI', software: 'Custom software', pricing: 'See pricing', examples: 'Browse website templates', help: 'Help Center', contact: 'Talk to us' };
+const CTA_LABELS = { websites: 'Explore websites', ai: 'Explore Stemfra AI', software: 'Custom software', pricing: 'See pricing', examples: 'Browse website templates', help: 'Help Center', contact: 'Talk to us', marketplace: 'Explore Marketplace', fees: 'Fees and payments', refund: 'Refund policy', billing: 'Open billing', software_pricing: 'Custom Software pricing', marketplace_refund: 'Marketplace refunds', marketplace_fees: 'Marketplace fees', ai_refund: 'AI cancellation and refunds', software_fees: 'Custom Software fees', software_refund: 'Custom Software refunds' };
 
 // P16.4a: the agent may also request cta key 'book_call' — instead of a link it
 // opens the widget's inline booking card (a REAL booking on the internal
@@ -48,6 +48,7 @@ async function captureLead(lead) {
   const notes = [
     lead.summary && String(lead.summary).trim(),
     lead.vertical ? `Business type: ${lead.vertical}` : '',
+    lead.product === 'marketplace' ? 'Product: Marketplace.' : '',
     lead.wants_call ? 'Requested a call / human follow-up.' : '',
     '— Captured by the website Concierge chat.',
   ].filter(Boolean).join('\n');
@@ -86,7 +87,7 @@ async function send(req, res) {
       return res.status(503).json({ error: 'The assistant is not configured yet.' });
     }
 
-    const context = buildConciergeContext();
+    const context = buildConciergeContext(req.body?.context);
     const today = DateTime.now().setZone('America/New_York').toFormat("yyyy-MM-dd '('cccc')'");
     // History comes from the widget (this chat is stateless), so each entry is
     // cut to the input cap too: a caller cannot pad the prompt through it (P45).
@@ -112,41 +113,15 @@ async function send(req, res) {
     }
     message = (await agentBudget.capInput('concierge', message)).text;
 
-    // The general starter question offers every product, not just website onboarding.
-    if (/^how do i get started[?.!]*$/i.test(String(message).trim())) {
-      return res.json({
-        reply: 'We offer three products: managed websites, Custom Software and AI. You can start by choosing any one of them.',
-        quick_replies: [],
-        card: { kind: 'cta', actions: [
-          { label: 'Browse websites', href: context.links.examples },
-          { label: 'Custom Software', href: context.links.software },
-          { label: 'AI', href: context.links.ai },
-        ] },
-      });
-    }
-
-    // Broad pricing questions use a structured overview, not a model-written price list.
-    if (/^(how does pricing work|what (?:are|is) (?:your |the )?(?:prices|pricing)|show (?:me )?(?:your )?(?:prices|pricing)|pricing)[?.!]*$/i.test(String(message).trim())) {
-      return res.json({
-        reply: 'We have three product categories, each with its own pricing. Select one to see the details.',
-        quick_replies: [],
-        card: { kind: 'cta', layout: 'product_pricing', actions: [
-          { label: 'Managed websites', price: `$${context.websites.price_usd_month}/month`, href: context.links.websites, question: 'Tell me about managed website pricing and the trial.' },
-          { label: 'Stemfra AI', price: `From $${context.ai.plans[0].monthly_usd}/month`, href: context.links.ai, question: 'Show me the Stemfra AI plans and pricing.' },
-          { label: 'Custom software', price: `From $${context.custom_software.starting_price_usd.toLocaleString('en-US')}/project`, href: context.links.software, question: 'Tell me about custom software pricing.' },
-        ] },
-      });
-    }
-
-    if (/^show me the stemfra ai plans and pricing[.!?]*$/i.test(String(message).trim())) {
-      return res.json(buildAiPlanResponse(context));
-    }
+    const guided = guideResponse(message, context);
+    if (guided) return res.json(guided);
 
     let reply = '', lead = null, quickReplies = [], ctaKeys = [], wantsBooking = false;
     try {
       const data = await conciergeBrain.runConcierge({ message: String(message).trim(), history: hist, context, today, model: CONCIERGE_MODEL });
-      if (data.presentation === 'ai_plans' && !data.lead && !data.cta?.includes('book_call')) {
-        return res.json(buildAiPlanResponse(context));
+      const presentations = { ai_plans: buildAiPlanResponse, website_plans: buildWebsitePlanResponse, marketplace: buildMarketplaceResponse };
+      if (presentations[data.presentation] && !data.lead && !data.cta?.includes('book_call')) {
+        return res.json(presentations[data.presentation](context));
       }
       reply = data.reply ?? data.output ?? '';
       if (data.lead && typeof data.lead === 'object') lead = data.lead;
@@ -176,7 +151,8 @@ async function send(req, res) {
 
     res.json({ reply, quick_replies: quickReplies, card });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    console.error('[concierge.send]', err.message);
+    res.status(500).json({ error: 'The assistant could not respond right now. Please try again.' });
   }
 }
 
