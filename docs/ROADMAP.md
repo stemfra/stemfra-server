@@ -1,3 +1,11 @@
+## 2026-12-12 Dashboard section editors
+
+Platform CMS local edit flow now reuses four setup cards within normal dashboard chrome, with separate sidebar links and Save actions that stay on each section. Initial onboarding/publishing/activation gates preserved. CMS typecheck, five tests, production bundle and Marketplace browser checks passed; Basic-specific browser verification remains open. No push/deploy, SMS unchanged. See workspace handoff.
+
+## 2026-12-12 Published site editing navigation
+
+Platform CMS local `/edit` reuses onboarding screens with independent URL progress. Published Basic/Marketplace edit actions now open business step1, retaining content saves and publishing gates. CMS typecheck, five focused tests and configured production bundle passed; Marketplace browser flow passed. Basic browser check remains open because the current review account has only Marketplace. No push/deploy, SMS unchanged. See workspace SESSION_HANDOFF.md for details.
+
 ## 2026-12-11 Release configuration corrections
 
 Marketing production origins and Websites Maps secret saved. Server webhook-ID transfer and shared Whop version pin corrected locally; Server203release checks and AI8core checks passed. Whop key defaults aligned to tested2026-10-15-1. AI hold and activation settings unchanged. No push/deploy. See workspace SESSION_HANDOFF.md for remaining deployed readback and Maps restrictions.
